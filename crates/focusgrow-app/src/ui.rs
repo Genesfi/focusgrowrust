@@ -743,11 +743,14 @@ fn compute_pip_layout(
 
     // Match WebView2 compact PiP header: title + 3 tiny icons (Style, Pop-out & Close)
     let header_h = 26.0;
-    let btn_s = 18.0;
-    let btn_y = card_rect.y + 5.0;
-    let close_x = card_rect.x + card_rect.w - 8.0 - btn_s;
-    let pip_x = close_x - 4.0 - btn_s;
-    let style_x = pip_x - 4.0 - btn_s;
+    let is_compact_w = card_rect.w < 175.0;
+    let btn_s = if is_compact_w { 16.0 } else { 18.0 };
+    let btn_gap = if is_compact_w { 3.0 } else { 4.0 };
+    let right_pad = if is_compact_w { 6.0 } else { 8.0 };
+    let btn_y = card_rect.y + if is_compact_w { 5.5 } else { 5.0 };
+    let close_x = card_rect.x + card_rect.w - right_pad - btn_s;
+    let pip_x = close_x - btn_gap - btn_s;
+    let style_x = pip_x - btn_gap - btn_s;
 
     let drag_rect = RectF {
         x: card_rect.x,
@@ -2051,13 +2054,20 @@ fn render_pip_ui(
     draw_backdrop_media(dc, factory, card, layout.card_radius, layout, view, true)?;
 
     // Compact header matching WebView2 PiP: "Focus period (X/Y)" + 3 icons (Style, Expand, Close)
+    let is_compact_w = card.w < 175.0;
     let header_title = if view.timer.is_paused() {
         "Paused".to_string()
     } else {
         match view.timer.phase() {
             SessionPhase::Idle => "FocusGrow".to_string(),
             SessionPhase::Focusing => {
-                let prefix = if view.config.is_health_mode { "Active" } else { "Focus period" };
+                let prefix = if view.config.is_health_mode {
+                    "Active"
+                } else if is_compact_w {
+                    "Focus"
+                } else {
+                    "Focus period"
+                };
                 format!("{prefix} ({}/{})", view.timer.current_period(), view.timer.total_periods())
             }
             SessionPhase::Resting => {
@@ -2065,15 +2075,22 @@ fn render_pip_ui(
             }
         }
     };
-    let header_size = if card.w < 215.0 { 9.5 } else { 10.6 };
+    let header_size = if is_compact_w { 9.0 } else if card.w < 215.0 { 9.5 } else { 10.6 };
+    let text_margin_left = if is_compact_w { 8.0 } else { 10.0 };
+    let right_pad = if is_compact_w { 6.0 } else { 8.0 };
+    let btn_s = if is_compact_w { 16.0 } else { 18.0 };
+    let btn_gap = if is_compact_w { 3.0 } else { 4.0 };
+    let style_x = card.x + card.w - right_pad - btn_s * 3.0 - btn_gap * 2.0;
+    let text_w = (style_x - (card.x + text_margin_left) - 4.0).max(40.0);
+
     draw_text_shadow_nowrap(
         dc,
         dwrite,
         &header_title,
         RectF {
-            x: card.x + 10.0,
+            x: card.x + text_margin_left,
             y: card.y + 4.0,
-            w: (card.w - 82.0).max(40.0),
+            w: text_w,
             h: 20.0,
         },
         header_size,

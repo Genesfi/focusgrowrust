@@ -22,7 +22,7 @@ use windows::Win32::System::Variant::{VT_UI1, VT_UI2, VT_UI4};
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 
 const DEFAULT_FRAME_DELAY_MS: u32 = 100;
-const MAX_DIMENSION_PX: u32 = 480;
+const MAX_DIMENSION_PX: u32 = 360;
 
 /// One composited animation frame in premultiplied BGRA8 format.
 #[derive(Clone)]

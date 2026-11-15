@@ -16,8 +16,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_WRAP,
 };
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR,
-    MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    BeginPaint, EndPaint, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
+    HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, IsWindow, LoadCursorW, PostMessageW, RegisterClassW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, CREATESTRUCTW, GWLP_USERDATA, HWND_TOPMOST,
     IDC_ARROW, SC_CLOSE, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SW_HIDE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONUP, WM_NCCREATE, WM_PAINT,
+    SW_HIDE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_NCCREATE, WM_PAINT,
     WM_SETFOCUS, WM_SYSCOMMAND, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
@@ -326,7 +326,7 @@ impl OverlayWindow {
             || current_rects.iter().zip(desired_monitors.iter()).any(|(a, b)| {
                 a.left != b.left || a.top != b.top || a.right != b.right || a.bottom != b.bottom
             });
-        let mut need_rebuild = self.panes.is_empty();
+        let need_rebuild = self.panes.is_empty();
         let mut need_redraw = false;
 
         if let Ok(mut guard) = self.shared.lock() {
@@ -346,7 +346,6 @@ impl OverlayWindow {
                 guard.quote_seed = x as usize;
                 guard.snapshot.quote =
                     pick_quote_avoiding(mode, guard.quote_seed, &guard.snapshot.quote).to_string();
-                need_rebuild = true;
             }
             if guard.snapshot.timer_text != timer_text
                 || guard.snapshot.target_label != target_label
@@ -374,6 +373,13 @@ impl OverlayWindow {
                 self.rebuild_panes_and_show(desired_monitors, false);
             }
         } else if need_redraw {
+            if matches!(mode, OverlayMode::FocusBlock | OverlayMode::NeutralOverstayBlock) {
+                if let Some(first) = self.panes.first() {
+                    unsafe {
+                        let _ = SetForegroundWindow(first.hwnd);
+                    }
+                }
+            }
             for pane in &self.panes {
                 pane.render_now();
             }
@@ -1067,6 +1073,9 @@ unsafe extern "system" fn overlay_wnd_proc(
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
 
+    if msg == WM_ERASEBKGND {
+        return LRESULT(1);
+    }
     if msg == WM_CLOSE {
         return LRESULT(0);
     }
@@ -1096,8 +1105,10 @@ unsafe extern "system" fn overlay_wnd_proc(
                 }
             }
             WM_PAINT => {
-                let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(hwnd), None);
+                let mut ps = PAINTSTRUCT::default();
+                let _ = BeginPaint(hwnd, &mut ps);
                 pane.render_now();
+                let _ = EndPaint(hwnd, &ps);
                 return LRESULT(0);
             }
             WM_LBUTTONUP => {

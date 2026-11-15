@@ -978,14 +978,6 @@ impl AppState {
                     "Prayer"
                 };
                 ov.show(OverlayMode::PrayerBreak, self.prayer_break_remaining, label, 0);
-            } else if self.config.prayer_enabled
-                && self.config.prayer_break_enabled
-                && self.prayer_break_remaining == 0
-                && (1..=5).contains(&self.next_prayer_secs)
-                && !self.next_prayer_name.is_empty()
-                && !self.config.is_health_mode
-            {
-                ov.show(OverlayMode::PrayerCountdown, self.next_prayer_secs, &self.next_prayer_name, 0);
             } else if let Some((_, rem)) = self.block_countdown {
                 let app_label = self
                     .active_app
@@ -1198,7 +1190,9 @@ impl AppState {
         self.sync_overlays();
         self.sync_bridge_snapshot();
         if self.guard_tab == GuardTab::BlockedApps {
+            if !self.config.pip_mode {
             self.refresh_running_apps();
+        }
         }
         if self.guard_tab == GuardTab::BlockedApps
             || self.guard_tab == GuardTab::PrayerTimes
@@ -1362,7 +1356,9 @@ impl AppState {
             .unwrap_or(8766);
         self.lan_ip = detect_lan_ipv4();
         self.qr_matrix = encode_qr_v3_m(&format!("http://{}:{bridge_port}", self.lan_ip));
-        self.refresh_running_apps();
+        if !self.config.pip_mode {
+            self.refresh_running_apps();
+        }
         self.load_active_gif();
         self.timer.refresh_tick_anchor(Instant::now());
         self.sync_overlays();
@@ -1779,8 +1775,8 @@ impl AppState {
                     self.config.pip_capsule_width = w.clamp(195, 520);
                     self.config.pip_capsule_height = h.max(68);
                 } else {
-                    self.config.pip_width = w.max(180);
-                    self.config.pip_height = h.max(220);
+                    self.config.pip_width = w.max(150);
+                    self.config.pip_height = h.max(210);
                 }
             }
         } else if !self.is_maximized {
@@ -2543,13 +2539,13 @@ impl AppState {
             let target_w = if self.config.pip_style == PipStyle::Capsule {
                 self.dip_to_px(self.config.pip_capsule_width.clamp(195, 520))
             } else {
-                self.dip_to_px(self.config.pip_width.max(180))
+                self.dip_to_px(self.config.pip_width.max(150))
             };
             let target_h = if self.config.pip_style == PipStyle::Capsule {
                 let cap_h = if self.track.is_some() { 68 } else { 42 };
                 self.dip_to_px(cap_h)
             } else {
-                self.dip_to_px(self.config.pip_height.max(220))
+                self.dip_to_px(self.config.pip_height.max(210))
             };
             let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
             let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
@@ -2582,8 +2578,8 @@ impl AppState {
             self.config.pip_x = Some((rc.left as f32 / scale).round() as i32);
             self.config.pip_y = Some((rc.top as f32 / scale).round() as i32);
             if self.config.pip_style == PipStyle::Card {
-                self.config.pip_width = (((rc.right - rc.left) as f32 / scale).round() as i32).max(180);
-                self.config.pip_height = (((rc.bottom - rc.top) as f32 / scale).round() as i32).max(220);
+                self.config.pip_width = (((rc.right - rc.left) as f32 / scale).round() as i32).max(150);
+                self.config.pip_height = (((rc.bottom - rc.top) as f32 / scale).round() as i32).max(210);
             } else {
                 self.config.pip_capsule_width = (((rc.right - rc.left) as f32 / scale).round() as i32).clamp(195, 520);
                 self.config.pip_capsule_height = (((rc.bottom - rc.top) as f32 / scale).round() as i32).max(68);
@@ -2604,6 +2600,7 @@ impl AppState {
                     SWP_NOACTIVATE,
                 );
             }
+            self.refresh_running_apps();
         }
 
         let _ = self.config.save();
@@ -2632,13 +2629,13 @@ impl AppState {
         let target_w = if self.config.pip_style == PipStyle::Capsule {
             self.dip_to_px(self.config.pip_capsule_width.clamp(195, 520))
         } else {
-            self.dip_to_px(self.config.pip_width.max(180))
+            self.dip_to_px(self.config.pip_width.max(150))
         };
         let target_h = if self.config.pip_style == PipStyle::Capsule {
             let cap_h = if self.track.is_some() { 68 } else { 42 };
             self.dip_to_px(cap_h)
         } else {
-            self.dip_to_px(self.config.pip_height.max(220))
+            self.dip_to_px(self.config.pip_height.max(210))
         };
         let mut rc = RECT::default();
         unsafe {
@@ -3510,7 +3507,9 @@ impl AppState {
                 self.guard_tab = GuardTab::BlockedApps;
                 self.app_scroll = 0;
                 self.site_input_focused = false;
-                self.refresh_running_apps();
+                if !self.config.pip_mode {
+            self.refresh_running_apps();
+        }
                 self.request_redraw();
             }
             ControlId::BtnGuardTabSites => {
@@ -3528,7 +3527,9 @@ impl AppState {
             ControlId::BtnGuardRefreshApps => {
                 self.guard_refresh_spin_until = Some(Instant::now() + Duration::from_millis(450));
                 self.sync_vinyl_timer();
-                self.refresh_running_apps();
+                if !self.config.pip_mode {
+            self.refresh_running_apps();
+        }
                 self.request_redraw();
             }
             ControlId::BtnFilterAll => {
@@ -4808,7 +4809,7 @@ fn run_app() -> Result<()> {
         if config.pip_style == PipStyle::Capsule {
             (config.pip_capsule_width.clamp(195, 520), config.pip_capsule_height.max(68))
         } else {
-            (config.pip_width.max(180), config.pip_height.max(220))
+            (config.pip_width.max(150), config.pip_height.max(210))
         }
     } else {
         (dash_w, dash_h)
