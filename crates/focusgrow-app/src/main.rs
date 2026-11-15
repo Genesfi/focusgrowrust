@@ -1371,6 +1371,7 @@ impl AppState {
         self.sync_vinyl_timer();
         self.sync_bridge_snapshot();
         self.request_redraw();
+        trim_working_set();
     }
 
     fn on_second_tick(&mut self) {
@@ -1565,7 +1566,10 @@ impl AppState {
 
         let mut redraw = res.changed || res.phase_completed.is_some() || rolled;
         if sec_step {
-            if self.timer.phase() == SessionPhase::Focusing && self.timer.is_running() {
+            if self.timer.phase() == SessionPhase::Focusing
+                && self.timer.is_running()
+                && !self.config.is_health_mode
+            {
                 let active_exe = self
                     .active_app
                     .as_ref()
