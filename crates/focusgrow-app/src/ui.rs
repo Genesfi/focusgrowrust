@@ -1981,8 +1981,12 @@ pub fn render_ui(
     h: f32,
     view: &RenderView<'_>,
 ) -> Result<UiLayout> {
-    let site_rows = build_site_entries(view).len();
-    let stats_app_rows = if view.show_stats_modal {
+    let site_rows = if view.config.pip_mode {
+        0
+    } else {
+        build_site_entries(view).len()
+    };
+    let stats_app_rows = if view.show_stats_modal && !view.config.pip_mode {
         period_app_breakdown(view.stats, view.today_date, view.stats_period)
             .len()
             .min(8)

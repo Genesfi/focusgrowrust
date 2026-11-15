@@ -1371,7 +1371,6 @@ impl AppState {
         self.sync_vinyl_timer();
         self.sync_bridge_snapshot();
         self.request_redraw();
-        trim_working_set();
     }
 
     fn on_second_tick(&mut self) {
@@ -2126,29 +2125,38 @@ impl AppState {
             .count();
         let bridge_port = self.http_bridge.as_ref().map(|b| b.bound_port).unwrap_or(0);
 
-        let (_, h_dip) = self.surface.dip_size();
-        let cap = blocked_apps_capacity(h_dip);
-        let all_apps = self.filtered_apps();
-        let total_matching_apps = all_apps.len();
-        let start = self.app_scroll.min(total_matching_apps.saturating_sub(cap));
-        let visible_apps: Vec<RunningAppView<'_>> = all_apps
-            .into_iter()
-            .skip(start)
-            .take(cap)
-            .map(|(exe_name, title, blocked, icon)| RunningAppView {
-                exe_name,
-                title,
-                blocked,
-                icon,
-            })
-            .collect();
+        let (visible_apps, start, total_matching_apps) = if self.config.pip_mode {
+            (Vec::new(), 0, 0)
+        } else {
+            let (_, h_dip) = self.surface.dip_size();
+            let cap = blocked_apps_capacity(h_dip);
+            let all_apps = self.filtered_apps();
+            let total_matching_apps = all_apps.len();
+            let start = self.app_scroll.min(total_matching_apps.saturating_sub(cap));
+            let visible_apps: Vec<RunningAppView<'_>> = all_apps
+                .into_iter()
+                .skip(start)
+                .take(cap)
+                .map(|(exe_name, title, blocked, icon)| RunningAppView {
+                    exe_name,
+                    title,
+                    blocked,
+                    icon,
+                })
+                .collect();
+            (visible_apps, start, total_matching_apps)
+        };
 
-        let stats_raw = if self.show_stats_modal {
+        let stats_raw = if self.show_stats_modal && !self.config.pip_mode {
             period_app_breakdown(&self.stats, &today_date, self.stats_period)
         } else {
             Vec::new()
         };
-        let stats_apps = self.build_stats_apps(&stats_raw);
+        let stats_apps = if self.config.pip_mode {
+            Vec::new()
+        } else {
+            self.build_stats_apps(&stats_raw)
+        };
 
         self.with_render_view(&visible_apps, start, total_matching_apps, &stats_apps, &today_date, cur_hour, &ends_at, ends_at_period, &local_clock_text, &local_date_text, active_exe, active_pass_count, bridge_port, |view| {
             if let Err(err) = self.surface.render(|dc, factory, dwrite, w, h| {
