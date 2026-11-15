@@ -948,7 +948,7 @@ impl AppState {
                 } else {
                     "Prayer"
                 };
-                hud.show_prayer_countdown(label, self.prayer_break_remaining);
+                hud.show_active_prayer_break(label, self.prayer_break_remaining);
             } else if phase == SessionPhase::Resting && self.config.is_health_mode && running {
                 self.health_finish_until = None;
                 hud.show_health_countdown(self.timer.remaining_sec());
@@ -960,7 +960,7 @@ impl AppState {
                 && !self.next_prayer_name.is_empty()
             {
                 self.health_finish_until = None;
-                hud.show_prayer_countdown(&self.next_prayer_name, self.next_prayer_secs);
+                hud.show_upcoming_prayer(&self.next_prayer_name, self.next_prayer_secs);
             } else if !hud_finished_active && hud.is_visible() {
                 hud.hide();
             }

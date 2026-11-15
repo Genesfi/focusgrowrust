@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_numerics::Vector2;
 
 const HUD_CLASS_NAME: windows::core::PCWSTR = w!("FocusGrowHealthHud");
-const HUD_W_DIP: i32 = 292;
+const HUD_W_DIP: i32 = 316;
 const HUD_H_DIP: i32 = 38;
 const TIMER_AUTO_HIDE_ID: usize = 1;
 
@@ -137,14 +137,29 @@ impl HealthHudWindow {
         self.show_state(next, true);
     }
 
-    pub fn show_prayer_countdown(&mut self, prayer_name: &str, secs: u32) {
+    pub fn show_upcoming_prayer(&mut self, prayer_name: &str, secs: u32) {
         let next = HudRenderState {
             is_prayer: true,
             is_finished: false,
-            title: format!("PRAYER: {}", prayer_name.to_ascii_uppercase()),
+            title: format!("UPCOMING PRAYER: {}", prayer_name.to_ascii_uppercase()),
             timer_text: format_mmss(secs),
         };
         self.show_state(next, false);
+    }
+
+    pub fn show_active_prayer_break(&mut self, prayer_name: &str, secs: u32) {
+        let next = HudRenderState {
+            is_prayer: true,
+            is_finished: false,
+            title: format!("PRAYER TIME: {}", prayer_name.to_ascii_uppercase()),
+            timer_text: format_mmss(secs),
+        };
+        self.show_state(next, false);
+    }
+
+    #[allow(dead_code)]
+    pub fn show_prayer_countdown(&mut self, prayer_name: &str, secs: u32) {
+        self.show_upcoming_prayer(prayer_name, secs);
     }
 
     #[allow(dead_code)]
@@ -539,6 +554,18 @@ mod tests {
     fn formats_hud_mmss_cleanly() {
         assert_eq!(format_mmss(300), "05:00");
         assert_eq!(format_mmss(59), "00:59");
+    }
+
+    #[test]
+    fn sets_upcoming_and_active_prayer_titles() {
+        let mut hud = HealthHudWindow::create().unwrap();
+        hud.show_upcoming_prayer("Maghrib", 300);
+        assert_eq!(hud.state.title, "UPCOMING PRAYER: MAGHRIB");
+        assert_eq!(hud.state.timer_text, "05:00");
+
+        hud.show_active_prayer_break("Maghrib", 900);
+        assert_eq!(hud.state.title, "PRAYER TIME: MAGHRIB");
+        assert_eq!(hud.state.timer_text, "15:00");
     }
 
     #[test]
