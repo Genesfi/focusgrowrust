@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, KillTimer, RegisterClassW,
     SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, CREATESTRUCTW, GWLP_USERDATA,
     HTTRANSPARENT, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WM_NCCREATE,
-    WM_NCHITTEST, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WM_NCHITTEST, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows_numerics::Vector2;
@@ -83,6 +83,7 @@ impl HealthHudWindow {
                     | WS_EX_TOOLWINDOW
                     | WS_EX_NOACTIVATE
                     | WS_EX_TRANSPARENT
+                    | WS_EX_LAYERED
                     | WS_EX_NOREDIRECTIONBITMAP,
                 HUD_CLASS_NAME,
                 w!(""),
@@ -519,8 +520,10 @@ unsafe extern "system" fn hud_wnd_proc(
             return LRESULT(0);
         }
         if msg == WM_PAINT {
-            let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(hwnd), None);
+            let mut ps = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
+            let _ = windows::Win32::Graphics::Gdi::BeginPaint(hwnd, &mut ps);
             hud.render_now();
+            let _ = windows::Win32::Graphics::Gdi::EndPaint(hwnd, &ps);
             return LRESULT(0);
         }
     }
@@ -530,11 +533,43 @@ unsafe extern "system" fn hud_wnd_proc(
 
 #[cfg(test)]
 mod tests {
-    use super::format_mmss;
+    use super::*;
 
     #[test]
     fn formats_hud_mmss_cleanly() {
         assert_eq!(format_mmss(300), "05:00");
         assert_eq!(format_mmss(59), "00:59");
+    }
+
+    #[test]
+    fn test_hud_paint_behavior() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+            PeekMessageW, DispatchMessageW, MSG, PM_REMOVE, WM_PAINT,
+        };
+
+        let mut hud = HealthHudWindow::create().unwrap();
+        let ex = unsafe { GetWindowLongPtrW(hud.hwnd, GWL_EXSTYLE) } as u32;
+        assert_ne!(ex & WS_EX_LAYERED.0, 0, "HUD must have WS_EX_LAYERED for cross-process click-through");
+        assert_ne!(ex & WS_EX_TRANSPARENT.0, 0, "HUD must have WS_EX_TRANSPARENT");
+
+        hud.show_health_countdown(300);
+
+        let mut msg = MSG::default();
+        let mut paint_count = 0;
+        for _ in 0..100 {
+            unsafe {
+                if PeekMessageW(&mut msg, Some(hud.hwnd), 0, 0, PM_REMOVE).as_bool() {
+                    if msg.message == WM_PAINT {
+                        paint_count += 1;
+                    }
+                    DispatchMessageW(&msg);
+                } else {
+                    break;
+                }
+            }
+        }
+        println!("Paint count with WS_EX_LAYERED (NO SetLayeredWindowAttributes): {}", paint_count);
+        assert!(paint_count <= 2, "Paint count must not flood the queue!");
     }
 }
