@@ -24,9 +24,10 @@ use focusgrow_core::gif_store::{
     import_gif_into_store, remove_recent_gif, resolve_active_gif_path, select_recent_gif,
 };
 use focusgrow_core::{
-    auto_migrate_webview2, AmbientMode, AppConfig, DailyStats, FocusTimer, GifDisplayMode,
-    GuardState, NamedPrayer, NeutralOverstayEvent, NeutralOverstayTracker, PersistedSession,
-    PipStyle, PrayerManager, SessionPhase, TickResult, VinylSide,
+    auto_migrate_webview2, default_productive_browser_keywords, AmbientMode, AppConfig, DailyStats,
+    FocusTimer, GifDisplayMode, GuardState, NamedPrayer, NeutralOverstayEvent,
+    NeutralOverstayTracker, PersistedSession, PipStyle, PrayerManager, SessionPhase, TickResult,
+    VinylSide,
 };
 use focusgrow_gfx::{
     decode_image_bytes, decode_image_file_progressive, extract_album_accent, upload_frame_bitmap,
@@ -253,6 +254,8 @@ struct AppState {
     site_input_query: String,
     site_input_focused: bool,
     site_scroll: usize,
+    keyword_input_query: String,
+    keyword_input_focused: bool,
     prayer_online_results: Option<Vec<CityEntry>>,
     prayer_search_gen: u64,
     prayer_loc_busy: bool,
@@ -987,13 +990,23 @@ impl AppState {
                 ov.show(OverlayMode::AutoCloseWarning, rem as u32, app_label, 0);
             } else if let Some(ref app_label) = self.blocked_app_active {
                 ov.show(OverlayMode::FocusBlock, self.timer.remaining_sec(), app_label, 0);
-            } else if self.neutral_overstay.should_show_overlay(
+            } else if self.neutral_overstay.should_show_overlay_with_browser_context(
                 phase == SessionPhase::Focusing && running && !self.config.is_health_mode,
                 &self.config,
                 self.active_app
                     .as_ref()
                     .map(|a| a.exe_name.as_str())
                     .unwrap_or(""),
+                &self.guard.active_url,
+                &self.guard.active_domain,
+                if self.guard.active_title.is_empty() {
+                    self.active_app
+                        .as_ref()
+                        .map(|a| a.title.as_str())
+                        .unwrap_or("")
+                } else {
+                    &self.guard.active_title
+                },
             ) {
                 let fallback_exe = self
                     .active_app
@@ -1010,7 +1023,7 @@ impl AppState {
                     OverlayMode::NeutralOverstayBlock,
                     self.timer.remaining_sec(),
                     app_label,
-                    0,
+                    self.neutral_overstay.snoozes_remaining(),
                 );
             } else if phase == SessionPhase::Resting && running && !self.config.is_health_mode {
                 ov.show(OverlayMode::RestBreak, self.timer.remaining_sec(), "Rest", 0);
@@ -1041,6 +1054,15 @@ impl AppState {
                     }
                     if self.blocked_app_active.take().is_some() {
                         self.dismissed_blocked_hwnd = self.active_app.as_ref().map(|a| a.hwnd_raw);
+                    }
+                    if self.neutral_overstay.softblock_active {
+                        if self.neutral_overstay.dismiss_softblock() {
+                            let left = self.neutral_overstay.snoozes_remaining();
+                            self.status_hint = Some(format!(
+                                "Neutral soft-block snoozed for 5m ({left} snooze{} left)",
+                                if left == 1 { "" } else { "s" }
+                            ));
+                        }
                     }
                     changed = true;
                 }
@@ -1097,6 +1119,7 @@ impl AppState {
             state_json,
             is_focusing_unpaused,
             restricted_domains,
+            self.config.productive_browser_keywords.clone(),
             active_pass_domains,
         );
     }
@@ -1178,6 +1201,15 @@ impl AppState {
                     }
                 }
             }
+            let prev_exe = self.guard.active_exe.clone();
+            if focusgrow_core::is_browser_exe(&info.exe_name)
+                && focusgrow_core::is_browser_exe(&prev_exe)
+                && !prev_exe.eq_ignore_ascii_case(&info.exe_name)
+            {
+                self.guard.active_url.clear();
+                self.guard.active_domain.clear();
+                self.active_domain.clear();
+            }
             self.guard.active_exe = info.exe_name.clone();
             self.guard.active_title = info.title.clone();
             self.active_app = Some(info);
@@ -1218,9 +1250,13 @@ impl AppState {
                     }
                 }
                 BridgeCommand::ActiveTab { url, domain, title } => {
-                    self.guard.active_url = url;
-                    if !title.is_empty() {
+                    if self.guard.active_url != url {
+                        self.guard.active_url = url;
+                        changed = true;
+                    }
+                    if !title.is_empty() && self.guard.active_title != title {
                         self.guard.active_title = title;
+                        changed = true;
                     }
                     if !domain.is_empty() && self.active_domain != domain {
                         self.guard.active_domain = domain.clone();
@@ -1589,9 +1625,24 @@ impl AppState {
                 .as_ref()
                 .map(|a| a.exe_name.as_str())
                 .unwrap_or("");
+            let active_title = if self.guard.active_title.is_empty() {
+                self.active_app
+                    .as_ref()
+                    .map(|a| a.title.as_str())
+                    .unwrap_or("")
+            } else {
+                &self.guard.active_title
+            };
             match self
                 .neutral_overstay
-                .tick_one_second(in_productive_focus, &self.config, active_exe)
+                .tick_one_second_with_browser_context(
+                    in_productive_focus,
+                    &self.config,
+                    active_exe,
+                    &self.guard.active_url,
+                    &self.guard.active_domain,
+                    active_title,
+                )
             {
                 NeutralOverstayEvent::CheckIn1x { app, mins } => {
                     self.stats.record_ignored_nudge(&today);
@@ -1628,10 +1679,10 @@ impl AppState {
                     redraw = true;
                 }
                 NeutralOverstayEvent::Recovered => {
-                    self.status_hint = Some("Focus restored! 5m sustained work completed.".to_string());
+                    self.status_hint = Some("Focus restored! 2m sustained work completed.".to_string());
                     self.notify_windows(
                         "Focus Restored",
-                        "Great job! 5 minutes of sustained focus completed. Neutral app access restored.",
+                        "Great job! 2 minutes of sustained focus completed. Neutral app access restored.",
                     );
                     if self.config.notifications_enabled {
                         self.audio.play_notification(
@@ -2055,6 +2106,41 @@ impl AppState {
         self.request_redraw();
     }
 
+    fn add_productive_keywords(&mut self, raw: &str) {
+        let mut added = 0usize;
+        for part in raw.split([',', '\n', '\r']) {
+            let kw = part.trim().to_ascii_lowercase();
+            if kw.is_empty() || kw.chars().count() > 64 {
+                continue;
+            }
+            if !self
+                .config
+                .productive_browser_keywords
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&kw))
+            {
+                self.config.productive_browser_keywords.push(kw);
+                added += 1;
+            }
+        }
+        if added == 0 {
+            self.status_hint = Some("Enter a new keyword or domain (e.g. mv, tutorial, pinterest.com)".to_string());
+            self.request_redraw();
+            return;
+        }
+        self.config.sanitize();
+        let _ = self.config.save();
+        self.sync_bridge_snapshot();
+        self.sync_overlays();
+        self.status_hint = Some(format!(
+            "Added {added} productive browser keyword{}",
+            if added == 1 { "" } else { "s" }
+        ));
+        self.keyword_input_query.clear();
+        self.keyword_input_focused = false;
+        self.request_redraw();
+    }
+
     fn layout_query(&self, w: f32, h: f32) -> LayoutQuery<'_> {
         let cap = blocked_apps_capacity(h);
         let filtered_len = self.filtered_apps().len();
@@ -2312,6 +2398,8 @@ impl AppState {
             site_input_focused: self.site_input_focused,
             site_input_query: &self.site_input_query,
             site_scroll: self.site_scroll,
+            keyword_input_focused: self.keyword_input_focused,
+            keyword_input_query: &self.keyword_input_query,
             block_countdown_sec: self.block_countdown.map(|(_, s)| s),
             is_auto_paused: self.is_auto_paused,
             completed_spin_deg,
@@ -2947,6 +3035,13 @@ impl AppState {
         }
         if id != ControlId::BtnSiteSearchBox && id != ControlId::BtnSiteAdd && id != ControlId::BtnSiteClear && self.site_input_focused {
             self.site_input_focused = false;
+        }
+        if id != ControlId::BtnNeutralKeywordBox
+            && id != ControlId::BtnNeutralKeywordAdd
+            && id != ControlId::BtnNeutralKeywordClear
+            && self.keyword_input_focused
+        {
+            self.keyword_input_focused = false;
         }
         let target_num = match id {
             ControlId::InputTotalMins => Some(NumericEditField::TotalMins),
@@ -3927,6 +4022,37 @@ impl AppState {
                 }
                 let _ = self.config.save();
                 self.request_redraw();
+            }
+            ControlId::BtnNeutralKeywordBox => {
+                self.keyword_input_focused = true;
+                self.request_redraw();
+            }
+            ControlId::BtnNeutralKeywordClear => {
+                self.keyword_input_query.clear();
+                self.request_redraw();
+            }
+            ControlId::BtnNeutralKeywordAdd => {
+                let q = self.keyword_input_query.clone();
+                self.add_productive_keywords(&q);
+            }
+            ControlId::BtnNeutralKeywordReset => {
+                self.config.productive_browser_keywords = default_productive_browser_keywords();
+                self.config.sanitize();
+                let _ = self.config.save();
+                self.sync_bridge_snapshot();
+                self.sync_overlays();
+                self.status_hint = Some("Restored default productive browser keywords".to_string());
+                self.request_redraw();
+            }
+            ControlId::BtnNeutralKeywordRemove(idx) => {
+                if idx < self.config.productive_browser_keywords.len() {
+                    let removed = self.config.productive_browser_keywords.remove(idx);
+                    let _ = self.config.save();
+                    self.sync_bridge_snapshot();
+                    self.sync_overlays();
+                    self.status_hint = Some(format!("Removed keyword: {removed}"));
+                    self.request_redraw();
+                }
             }
             ControlId::BtnToggleBlockAllMonitors => {
                 self.config.block_all_monitors = !self.config.block_all_monitors;
@@ -5018,6 +5144,8 @@ fn run_app() -> Result<()> {
         site_input_query: String::new(),
         site_input_focused: false,
         site_scroll: 0,
+        keyword_input_query: String::new(),
+        keyword_input_focused: false,
         prayer_online_results: None,
         prayer_search_gen: 0,
         prayer_loc_busy: false,
@@ -5358,12 +5486,18 @@ unsafe extern "system" fn wnd_proc(
                         state.show_prayer_modal = false;
                         state.prayer_search_focused = false;
                         state.request_redraw();
+                    } else if state.settings_tab == Some(SettingsTab::Session)
+                        && state.keyword_input_focused
+                    {
+                        state.keyword_input_focused = false;
+                        state.request_redraw();
                     } else if state.settings_tab.is_some()
                         || state.show_ambient_mixer
                         || state.show_stats_modal
                         || state.show_goal_modal
                     {
                         state.settings_tab = None;
+                        state.keyword_input_focused = false;
                         state.show_ambient_mixer = false;
                         state.show_stats_modal = false;
                         state.show_goal_modal = false;
@@ -5391,6 +5525,20 @@ unsafe extern "system" fn wnd_proc(
                         state.prayer_search_query.push(c);
                         state.prayer_online_results = None;
                         state.prayer_loc_status = None;
+                        state.request_redraw();
+                    }
+                } else if !state.config.pip_mode
+                    && state.settings_tab == Some(SettingsTab::Session)
+                    && state.keyword_input_focused
+                {
+                    if code == 0x0D {
+                        let q = state.keyword_input_query.clone();
+                        state.add_productive_keywords(&q);
+                    } else if code == 0x08 {
+                        state.keyword_input_query.pop();
+                        state.request_redraw();
+                    } else if !c.is_control() && state.keyword_input_query.chars().count() < 64 {
+                        state.keyword_input_query.push(c);
                         state.request_redraw();
                     }
                 } else if !state.config.pip_mode

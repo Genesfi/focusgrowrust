@@ -63,6 +63,84 @@ pub fn domain_matches(domain: &str, pattern: &str) -> bool {
     d_clean == p_clean || d_clean.ends_with(&format!(".{p_clean}"))
 }
 
+pub fn is_browser_exe(exe_name: &str) -> bool {
+    let low = exe_name.trim().to_ascii_lowercase();
+    BROWSER_WHITELIST.iter().any(|b| *b == low)
+}
+
+pub fn is_short_video_url(url: &str, domain: &str) -> bool {
+    let url_low = url.trim().to_ascii_lowercase();
+    let dom_low = domain.trim().to_ascii_lowercase();
+    (domain_matches(&dom_low, "youtube.com") || url_low.contains("youtube.com/"))
+        && url_low.contains("/shorts/")
+}
+
+fn contains_word_boundary(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let idx = start + rel;
+        let end = idx + needle.len();
+        let left_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+/// Returns `true` when an active browser tab's URL, domain, or title matches one of the user's
+/// productive/research keywords (e.g. `tutorial`, `mv`, `pinterest.com`, `tbm=isch`).
+/// Explicitly rejects YouTube Shorts (`/shorts/`).
+pub fn browser_tab_matches_productive_keywords(
+    url: &str,
+    domain: &str,
+    title: &str,
+    keywords: &[String],
+) -> bool {
+    if keywords.is_empty() || is_short_video_url(url, domain) {
+        return false;
+    }
+    let url_low = url.trim().to_ascii_lowercase();
+    let dom_low = domain.trim().to_ascii_lowercase();
+    let title_low = title.trim().to_ascii_lowercase();
+    if url_low.is_empty() && dom_low.is_empty() && title_low.is_empty() {
+        return false;
+    }
+    let url_norm = url_low.replace("%20", " ").replace('+', " ");
+
+    for raw_kw in keywords {
+        let kw = raw_kw.trim().to_ascii_lowercase();
+        if kw.is_empty() {
+            continue;
+        }
+        if kw.contains('.') && !kw.contains(' ') {
+            if (!dom_low.is_empty() && domain_matches(&dom_low, &kw))
+                || url_low.contains(&kw)
+                || title_low.contains(&kw)
+            {
+                return true;
+            }
+        } else if kw.contains('=') || kw.contains('/') || kw.contains('?') || kw.contains(':') {
+            if url_low.contains(&kw) || title_low.contains(&kw) {
+                return true;
+            }
+        } else if kw.chars().count() <= 3 {
+            if contains_word_boundary(&title_low, &kw) || contains_word_boundary(&url_norm, &kw) {
+                return true;
+            }
+        } else if title_low.contains(&kw) || url_norm.contains(&kw) {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct RestrictedSiteState {
     pub domain: String,
@@ -286,6 +364,7 @@ impl GuardState {
             },
             "activePasses": active_passes,
             "restrictedSites": restricted,
+            "productiveKeywords": config.productive_browser_keywords,
         })
         .to_string()
     }
@@ -300,8 +379,14 @@ pub enum NeutralOverstayEvent {
     Recovered,
 }
 
-/// Continuous productive focus time required to reset neutral app overstay/softblock (5 minutes).
-pub const NEUTRAL_PRODUCTIVE_RESET_SECS: u32 = 5 * 60;
+/// Continuous productive focus time required to reset an active neutral soft-block (2 minutes).
+pub const NEUTRAL_PRODUCTIVE_RESET_SECS: u32 = 2 * 60;
+/// Continuous productive focus time before soft-block that clears accumulated neutral time (1 minute).
+pub const NEUTRAL_PREBLOCK_RESET_SECS: u32 = 60;
+/// Snooze duration granted when dismissing a neutral soft-block overlay (5 minutes).
+pub const NEUTRAL_SNOOZE_SECS: u32 = 5 * 60;
+/// Maximum `[Esc]` snoozes permitted before requiring sustained productive focus.
+pub const NEUTRAL_MAX_SNOOZES: u32 = 2;
 
 /// Tracks continuous neutral-app usage during active Productive Focus sessions only.
 /// Fires a 1x check-in reminder at `neutral_overstay_mins` and escalates to a 2x
@@ -312,6 +397,8 @@ pub struct NeutralOverstayTracker {
     continuous_productive_sec: u32,
     warned_1x: bool,
     triggered_2x: bool,
+    pub snoozes_used: u32,
+    pub snooze_remaining_sec: u32,
     pub softblock_active: bool,
     pub softblock_app: Option<String>,
 }
@@ -322,17 +409,27 @@ impl NeutralOverstayTracker {
         self.continuous_productive_sec = 0;
         self.warned_1x = false;
         self.triggered_2x = false;
+        self.snoozes_used = 0;
+        self.snooze_remaining_sec = 0;
         self.softblock_active = false;
         self.softblock_app = None;
     }
 
-    /// Dismisses an active soft-block overlay (`[Esc]`) and grants a fresh clean interval.
-    pub fn dismiss_softblock(&mut self) {
+    pub fn snoozes_remaining(&self) -> u32 {
+        NEUTRAL_MAX_SNOOZES.saturating_sub(self.snoozes_used)
+    }
+
+    /// Snoozes an active soft-block overlay (`[Esc]`) for 5 minutes (up to `NEUTRAL_MAX_SNOOZES`).
+    /// Returns `false` if all snoozes are exhausted and sustained productive focus is required.
+    pub fn dismiss_softblock(&mut self) -> bool {
+        if !self.softblock_active || self.snoozes_used >= NEUTRAL_MAX_SNOOZES {
+            return false;
+        }
+        self.snoozes_used += 1;
         self.softblock_active = false;
         self.softblock_app = None;
-        self.continuous_neutral_sec = 0;
-        self.warned_1x = false;
-        self.triggered_2x = false;
+        self.snooze_remaining_sec = NEUTRAL_SNOOZE_SECS;
+        true
     }
 
     pub fn should_show_overlay(
@@ -341,11 +438,31 @@ impl NeutralOverstayTracker {
         config: &AppConfig,
         active_exe: &str,
     ) -> bool {
+        self.should_show_overlay_with_browser_context(
+            in_productive_focus,
+            config,
+            active_exe,
+            "",
+            "",
+            "",
+        )
+    }
+
+    pub fn should_show_overlay_with_browser_context(
+        &self,
+        in_productive_focus: bool,
+        config: &AppConfig,
+        active_exe: &str,
+        active_url: &str,
+        active_domain: &str,
+        active_title: &str,
+    ) -> bool {
         self.softblock_active
             && in_productive_focus
             && config.neutral_overstay_enabled
             && config.neutral_softblock_enabled
-            && config.app_category(active_exe) != "productive"
+            && effective_app_category(config, active_exe, active_url, active_domain, active_title)
+                != "productive"
     }
 
     pub fn tick_one_second(
@@ -353,6 +470,25 @@ impl NeutralOverstayTracker {
         in_productive_focus: bool,
         config: &AppConfig,
         active_exe: &str,
+    ) -> NeutralOverstayEvent {
+        self.tick_one_second_with_browser_context(
+            in_productive_focus,
+            config,
+            active_exe,
+            "",
+            "",
+            "",
+        )
+    }
+
+    pub fn tick_one_second_with_browser_context(
+        &mut self,
+        in_productive_focus: bool,
+        config: &AppConfig,
+        active_exe: &str,
+        active_url: &str,
+        active_domain: &str,
+        active_title: &str,
     ) -> NeutralOverstayEvent {
         if !in_productive_focus || !config.neutral_overstay_enabled {
             self.reset();
@@ -370,21 +506,37 @@ impl NeutralOverstayTracker {
             return NeutralOverstayEvent::None;
         }
 
-        match config.app_category(clean) {
+        match effective_app_category(config, clean, active_url, active_domain, active_title) {
             "productive" => {
                 let was_softblocked = self.softblock_active;
                 self.continuous_productive_sec = self.continuous_productive_sec.saturating_add(1);
-                if self.continuous_productive_sec >= NEUTRAL_PRODUCTIVE_RESET_SECS {
-                    self.reset();
-                    if was_softblocked {
+                if was_softblocked {
+                    if self.continuous_productive_sec >= NEUTRAL_PRODUCTIVE_RESET_SECS {
+                        self.reset();
                         return NeutralOverstayEvent::Recovered;
                     }
+                } else if self.continuous_productive_sec >= NEUTRAL_PREBLOCK_RESET_SECS {
+                    self.reset();
                 }
                 NeutralOverstayEvent::None
             }
             "neutral" => {
                 self.continuous_productive_sec = 0;
                 if self.softblock_active {
+                    return NeutralOverstayEvent::None;
+                }
+                if self.snooze_remaining_sec > 0 {
+                    self.snooze_remaining_sec -= 1;
+                    if self.snooze_remaining_sec == 0 {
+                        if config.neutral_softblock_enabled {
+                            self.softblock_active = true;
+                            self.softblock_app = Some(clean.to_string());
+                        }
+                        return NeutralOverstayEvent::SoftBlock2x {
+                            app: clean.to_string(),
+                            mins: NEUTRAL_SNOOZE_SECS / 60,
+                        };
+                    }
                     return NeutralOverstayEvent::None;
                 }
                 self.continuous_neutral_sec = self.continuous_neutral_sec.saturating_add(1);
@@ -414,6 +566,28 @@ impl NeutralOverstayTracker {
             _ => NeutralOverstayEvent::None,
         }
     }
+}
+
+pub fn effective_app_category(
+    config: &AppConfig,
+    exe_name: &str,
+    browser_url: &str,
+    browser_domain: &str,
+    browser_title: &str,
+) -> &'static str {
+    let base = config.app_category(exe_name);
+    if base == "neutral"
+        && is_browser_exe(exe_name)
+        && browser_tab_matches_productive_keywords(
+            browser_url,
+            browser_domain,
+            browser_title,
+            &config.productive_browser_keywords,
+        )
+    {
+        return "productive";
+    }
+    base
 }
 
 #[cfg(test)]
@@ -536,16 +710,16 @@ mod tests {
         assert!(tracker.softblock_active);
         assert!(tracker.should_show_overlay(true, &cfg, "msedge.exe"));
 
-        // Switching briefly (<300s / 5m) to a productive app hides overlay temporarily
+        // Switching briefly (<120s / 2m) to a productive app hides overlay temporarily
         assert!(!tracker.should_show_overlay(true, &cfg, "Code.exe"));
-        for _ in 0..299 {
+        for _ in 0..119 {
             assert_eq!(
                 tracker.tick_one_second(true, &cfg, "Code.exe"),
                 NeutralOverstayEvent::None
             );
         }
         assert!(tracker.softblock_active);
-        // Returning to neutral app before completing 5m productive work re-shows overlay immediately
+        // Returning to neutral app before completing 2m productive work re-shows overlay immediately
         assert!(tracker.should_show_overlay(true, &cfg, "msedge.exe"));
         // Neutral tick resets productive streak
         assert_eq!(
@@ -553,8 +727,8 @@ mod tests {
             NeutralOverstayEvent::None
         );
 
-        // Completing 5 continuous minutes (300s) on a productive app clears the block and fires Recovered
-        for _ in 0..299 {
+        // Completing 2 continuous minutes (120s) on a productive app clears the block and fires Recovered
+        for _ in 0..119 {
             assert_eq!(
                 tracker.tick_one_second(true, &cfg, "Code.exe"),
                 NeutralOverstayEvent::None
@@ -567,14 +741,167 @@ mod tests {
         assert!(!tracker.softblock_active);
         assert!(!tracker.should_show_overlay(true, &cfg, "msedge.exe"));
 
-        // Dismiss clears soft-block and resets counter
+        // Snoozing grants 5m (max 2x), then locks Esc until 2m sustained productive focus
         for _ in 0..600 {
             tracker.tick_one_second(true, &cfg, "msedge.exe");
         }
         assert!(tracker.softblock_active);
-        tracker.dismiss_softblock();
+        assert_eq!(tracker.snoozes_remaining(), 2);
+
+        // 1st Esc snooze -> 5m grace, then re-blocks if still on neutral
+        assert!(tracker.dismiss_softblock());
+        assert_eq!(tracker.snoozes_remaining(), 1);
         assert!(!tracker.softblock_active);
         assert!(!tracker.should_show_overlay(true, &cfg, "msedge.exe"));
+        for _ in 0..(NEUTRAL_SNOOZE_SECS - 1) {
+            assert_eq!(
+                tracker.tick_one_second(true, &cfg, "msedge.exe"),
+                NeutralOverstayEvent::None
+            );
+        }
+        assert_eq!(
+            tracker.tick_one_second(true, &cfg, "msedge.exe"),
+            NeutralOverstayEvent::SoftBlock2x {
+                app: "msedge.exe".to_string(),
+                mins: 5,
+            }
+        );
+        assert!(tracker.softblock_active);
+
+        // 2nd Esc snooze -> 5m grace, then re-blocks with 0 snoozes left
+        assert!(tracker.dismiss_softblock());
+        assert_eq!(tracker.snoozes_remaining(), 0);
+        for _ in 0..(NEUTRAL_SNOOZE_SECS - 1) {
+            tracker.tick_one_second(true, &cfg, "msedge.exe");
+        }
+        tracker.tick_one_second(true, &cfg, "msedge.exe");
+        assert!(tracker.softblock_active);
+
+        // 3rd Esc attempt fails -> must complete 2m productive focus
+        assert!(!tracker.dismiss_softblock());
+        assert!(tracker.softblock_active);
+        for _ in 0..(NEUTRAL_PRODUCTIVE_RESET_SECS - 1) {
+            tracker.tick_one_second(true, &cfg, "Code.exe");
+        }
+        assert_eq!(
+            tracker.tick_one_second(true, &cfg, "Code.exe"),
+            NeutralOverstayEvent::Recovered
+        );
+        assert_eq!(tracker.snoozes_remaining(), NEUTRAL_MAX_SNOOZES);
+    }
+
+    #[test]
+    fn productive_browser_keywords_match_references_and_reject_shorts_or_substrings() {
+        let keywords = vec![
+            "tutorial".to_string(),
+            "mv".to_string(),
+            "pinterest.com".to_string(),
+            "tbm=isch".to_string(),
+        ];
+
+        assert!(browser_tab_matches_productive_keywords(
+            "https://www.youtube.com/watch?v=123",
+            "youtube.com",
+            "After Effects Motion Tutorial - YouTube",
+            &keywords
+        ));
+        assert!(browser_tab_matches_productive_keywords(
+            "https://www.youtube.com/results?search_query=mv+reference",
+            "youtube.com",
+            "mv reference - YouTube",
+            &keywords
+        ));
+        assert!(browser_tab_matches_productive_keywords(
+            "https://www.pinterest.com/pin/12345/",
+            "pinterest.com",
+            "Character Pose Reference",
+            &keywords
+        ));
+        assert!(browser_tab_matches_productive_keywords(
+            "https://www.google.com/search?q=cyberpunk+city&tbm=isch",
+            "google.com",
+            "cyberpunk city - Google Search",
+            &keywords
+        ));
+
+        // Short keyword "mv" must NOT match "remove"
+        assert!(!browser_tab_matches_productive_keywords(
+            "https://example.com/how-to-remove-watermark",
+            "example.com",
+            "How to remove watermark",
+            &keywords
+        ));
+
+        // YouTube Shorts must NEVER count as productive even with matching title
+        assert!(!browser_tab_matches_productive_keywords(
+            "https://www.youtube.com/shorts/abcdef123",
+            "youtube.com",
+            "Quick 3D Tutorial #shorts",
+            &keywords
+        ));
+    }
+
+    #[test]
+    fn browser_productive_tab_prevents_overstay_and_resets_neutral_streak() {
+        let mut cfg = AppConfig::default();
+        cfg.neutral_overstay_enabled = true;
+        cfg.neutral_overstay_mins = 5;
+        cfg.neutral_softblock_enabled = true;
+        cfg.productive_browser_keywords = vec!["tutorial".to_string(), "pinterest.com".to_string()];
+
+        let mut tracker = NeutralOverstayTracker::default();
+
+        // Watching a tutorial on YouTube in chrome.exe counts as productive -> no check-in
+        for _ in 0..700 {
+            assert_eq!(
+                tracker.tick_one_second_with_browser_context(
+                    true,
+                    &cfg,
+                    "chrome.exe",
+                    "https://www.youtube.com/watch?v=abc",
+                    "youtube.com",
+                    "Rust Async Tutorial - YouTube"
+                ),
+                NeutralOverstayEvent::None
+            );
+        }
+        assert!(!tracker.softblock_active);
+
+        // Switching to a neutral page for 290s, then researching on Pinterest for 60s resets streak
+        for _ in 0..290 {
+            tracker.tick_one_second_with_browser_context(
+                true,
+                &cfg,
+                "chrome.exe",
+                "https://news.ycombinator.com/",
+                "news.ycombinator.com",
+                "Hacker News",
+            );
+        }
+        for _ in 0..NEUTRAL_PREBLOCK_RESET_SECS {
+            tracker.tick_one_second_with_browser_context(
+                true,
+                &cfg,
+                "chrome.exe",
+                "https://www.pinterest.com/search/pins/?q=ui",
+                "pinterest.com",
+                "UI Layout Ideas",
+            );
+        }
+        // Returning to neutral starts fresh -> 20s later should NOT trigger 1x check-in
+        for _ in 0..20 {
+            assert_eq!(
+                tracker.tick_one_second_with_browser_context(
+                    true,
+                    &cfg,
+                    "chrome.exe",
+                    "https://news.ycombinator.com/",
+                    "news.ycombinator.com",
+                    "Hacker News"
+                ),
+                NeutralOverstayEvent::None
+            );
+        }
     }
 }
 

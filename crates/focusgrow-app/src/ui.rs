@@ -371,6 +371,11 @@ pub enum ControlId {
     BtnToggleNeutralOverstay,
     BtnNeutralThreshold,
     BtnToggleNeutralSoftblock,
+    BtnNeutralKeywordBox,
+    BtnNeutralKeywordClear,
+    BtnNeutralKeywordAdd,
+    BtnNeutralKeywordReset,
+    BtnNeutralKeywordRemove(usize),
     BtnToggleAutoClose,
     BtnToggleBlockAllMonitors,
     BtnToggleAutoPip,
@@ -555,6 +560,8 @@ pub struct RenderView<'a> {
     pub site_input_focused: bool,
     pub site_input_query: &'a str,
     pub site_scroll: usize,
+    pub keyword_input_focused: bool,
+    pub keyword_input_query: &'a str,
     pub block_countdown_sec: Option<u8>,
     pub is_auto_paused: bool,
     pub completed_spin_deg: f32,
@@ -1542,6 +1549,84 @@ fn push_modal_hit(body: RectF, hits: &mut Vec<HitRect>, id: ControlId, r: RectF)
     }
 }
 
+struct SessionKeywordsLayout {
+    card: RectF,
+    reset_btn: RectF,
+    input: RectF,
+    clear_btn: RectF,
+    add_btn: RectF,
+    chips: Vec<(usize, RectF)>,
+    block_h: f32,
+}
+
+fn session_keywords_layout(x: f32, y_start: f32, w: f32, keywords: &[String]) -> SessionKeywordsLayout {
+    let pad = 12.0;
+    let inner_w = (w - pad * 2.0).max(160.0);
+    let inner_x = x + pad;
+    let reset_w = 94.0;
+    let reset_btn = RectF {
+        x: x + w - pad - reset_w,
+        y: y_start + 10.0,
+        w: reset_w,
+        h: 20.0,
+    };
+
+    let input_y = y_start + 50.0;
+    let add_w = 62.0;
+    let input_w = (inner_w - add_w - 8.0).max(100.0);
+    let input = RectF {
+        x: inner_x,
+        y: input_y,
+        w: input_w,
+        h: 28.0,
+    };
+    let clear_btn = RectF {
+        x: input.x + input.w - 22.0,
+        y: input.y + 5.0,
+        w: 18.0,
+        h: 18.0,
+    };
+    let add_btn = RectF {
+        x: input.x + input_w + 8.0,
+        y: input_y,
+        w: add_w,
+        h: 28.0,
+    };
+
+    let chip_h = 22.0;
+    let gap_x = 6.0;
+    let gap_y = 6.0;
+    let mut cx = inner_x;
+    let mut cy = input_y + 36.0;
+    let mut chips = Vec::with_capacity(keywords.len());
+
+    if !keywords.is_empty() {
+        for (idx, kw) in keywords.iter().enumerate() {
+            let cw = ((kw.chars().count() as f32) * 6.4 + 28.0).clamp(46.0, inner_w);
+            if cx > inner_x && (cx + cw) > (inner_x + inner_w + 0.5) {
+                cx = inner_x;
+                cy += chip_h + gap_y;
+            }
+            chips.push((idx, RectF { x: cx, y: cy, w: cw, h: chip_h }));
+            cx += cw + gap_x;
+        }
+        cy += chip_h;
+    } else {
+        cy += 20.0;
+    }
+
+    let card_h = (cy - y_start) + 12.0;
+    SessionKeywordsLayout {
+        card: RectF { x, y: y_start, w, h: card_h },
+        reset_btn,
+        input,
+        clear_btn,
+        add_btn,
+        chips,
+        block_h: card_h + 6.0,
+    }
+}
+
 fn push_settings_tab_hits(
     body: RectF,
     config: &AppConfig,
@@ -1662,6 +1747,7 @@ fn push_settings_tab_hits(
         }
         SettingsTab::Session => {
             let mut y = body.y - scroll;
+            let mut extra_h = 0.0f32;
             let mut count = 0;
 
             push_modal_hit(body, hits, ControlId::BtnToggleAutoPause, RectF { x: body.x, y, w: inner_w, h: 48.0 });
@@ -1685,6 +1771,17 @@ fn push_settings_tab_hits(
                 push_modal_hit(body, hits, ControlId::BtnToggleNeutralSoftblock, RectF { x: body.x, y, w: inner_w, h: 48.0 });
                 y += 54.0;
                 count += 1;
+
+                let kw_lay = session_keywords_layout(body.x, y, inner_w, &config.productive_browser_keywords);
+                push_modal_hit(body, hits, ControlId::BtnNeutralKeywordReset, kw_lay.reset_btn);
+                push_modal_hit(body, hits, ControlId::BtnNeutralKeywordBox, kw_lay.input);
+                push_modal_hit(body, hits, ControlId::BtnNeutralKeywordClear, kw_lay.clear_btn);
+                push_modal_hit(body, hits, ControlId::BtnNeutralKeywordAdd, kw_lay.add_btn);
+                for (idx, chip_r) in kw_lay.chips {
+                    push_modal_hit(body, hits, ControlId::BtnNeutralKeywordRemove(idx), chip_r);
+                }
+                y += kw_lay.block_h;
+                extra_h += kw_lay.block_h;
             }
 
             push_modal_hit(body, hits, ControlId::BtnToggleAutoClose, RectF { x: body.x, y, w: inner_w, h: 48.0 });
@@ -1694,7 +1791,7 @@ fn push_settings_tab_hits(
             push_modal_hit(body, hits, ControlId::BtnToggleBlockAllMonitors, RectF { x: body.x, y, w: inner_w, h: 48.0 });
             count += 1;
 
-            total_h = count as f32 * 54.0;
+            total_h = count as f32 * 54.0 + extra_h;
         }
         SettingsTab::PipMode => {
             let mut y = body.y - scroll;
@@ -4438,8 +4535,8 @@ fn draw_settings_session(
         ));
         rows.push((
             ControlId::BtnToggleNeutralSoftblock,
-            "Soft-Block on 2x Ignored",
-            "Temporarily restricts screen if 2 check-ins are ignored",
+            "Soft-Block on 2x Overstay",
+            "Shows dismissable refocus overlay at 2x interval",
             Some(view.config.neutral_softblock_enabled),
             None,
         ));
@@ -4472,6 +4569,214 @@ fn draw_settings_session(
             view.effective_accent,
         )?;
         y += 54.0;
+
+        if id == ControlId::BtnToggleNeutralSoftblock && view.config.neutral_overstay_enabled {
+            let kw_lay = session_keywords_layout(
+                body.x,
+                y,
+                w,
+                &view.config.productive_browser_keywords,
+            );
+            draw_rounded_card(
+                dc,
+                kw_lay.card,
+                10.0,
+                rgba(255, 255, 255, 0.04),
+                rgba(255, 255, 255, 0.08),
+                1.0,
+            )?;
+            draw_text_nowrap(
+                dc,
+                dwrite,
+                "Productive Browser Keywords",
+                RectF {
+                    x: kw_lay.card.x + 12.0,
+                    y: kw_lay.card.y + 10.0,
+                    w: (kw_lay.card.w - 124.0).max(120.0),
+                    h: 18.0,
+                },
+                11.8,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                rgba(244, 244, 250, 0.96),
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            draw_text_nowrap(
+                dc,
+                dwrite,
+                "Tabs matching these URL/title keywords (e.g. tutorial, mv, pinterest.com, tbm=isch) stay productive",
+                RectF {
+                    x: kw_lay.card.x + 12.0,
+                    y: kw_lay.card.y + 28.0,
+                    w: (kw_lay.card.w - 24.0).max(120.0),
+                    h: 16.0,
+                },
+                9.6,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                rgba(161, 161, 170, 0.9),
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+
+            let reset_hov = view.hovered == Some(ControlId::BtnNeutralKeywordReset);
+            draw_rounded_card(
+                dc,
+                kw_lay.reset_btn,
+                6.0,
+                if reset_hov { rgba(255, 255, 255, 0.14) } else { rgba(255, 255, 255, 0.06) },
+                rgba(255, 255, 255, 0.14),
+                1.0,
+            )?;
+            draw_text_nowrap(
+                dc,
+                dwrite,
+                "Reset Defaults",
+                kw_lay.reset_btn,
+                9.5,
+                DWRITE_FONT_WEIGHT_MEDIUM,
+                rgba(220, 224, 234, 0.92),
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
+
+            let input_border = if view.keyword_input_focused {
+                hex_color(view.effective_accent, 0.80)
+            } else if view.hovered == Some(ControlId::BtnNeutralKeywordBox) {
+                rgba(255, 255, 255, 0.18)
+            } else {
+                rgba(255, 255, 255, 0.09)
+            };
+            draw_rounded_card(dc, kw_lay.input, 6.0, rgba(20, 20, 24, 0.92), input_border, 1.0)?;
+            let (kw_txt, kw_col) = if view.keyword_input_query.is_empty() {
+                (
+                    if view.keyword_input_focused {
+                        "Type keyword or domain (e.g. mv, tutorial, pinterest.com)..."
+                    } else {
+                        "Add productive keyword or domain (comma-separated ok)..."
+                    },
+                    rgba(135, 135, 146, 0.88),
+                )
+            } else {
+                (view.keyword_input_query, rgba(244, 244, 250, 0.98))
+            };
+            draw_text_nowrap(
+                dc,
+                dwrite,
+                kw_txt,
+                RectF {
+                    x: kw_lay.input.x + 10.0,
+                    y: kw_lay.input.y,
+                    w: (kw_lay.input.w - 34.0).max(40.0),
+                    h: kw_lay.input.h,
+                },
+                10.5,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                kw_col,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            if !view.keyword_input_query.is_empty() {
+                let clr_hov = view.hovered == Some(ControlId::BtnNeutralKeywordClear);
+                draw_rounded_card(
+                    dc,
+                    kw_lay.clear_btn,
+                    4.0,
+                    if clr_hov { rgba(255, 255, 255, 0.16) } else { rgba(255, 255, 255, 0.06) },
+                    rgba(255, 255, 255, 0.0),
+                    0.0,
+                )?;
+                draw_text_nowrap(
+                    dc,
+                    dwrite,
+                    "×",
+                    kw_lay.clear_btn,
+                    11.5,
+                    DWRITE_FONT_WEIGHT_BOLD,
+                    rgba(220, 224, 234, 0.9),
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                )?;
+            }
+
+            let add_hov = view.hovered == Some(ControlId::BtnNeutralKeywordAdd);
+            draw_rounded_card(
+                dc,
+                kw_lay.add_btn,
+                6.0,
+                if add_hov { hex_color(view.effective_accent, 0.36) } else { hex_color(view.effective_accent, 0.22) },
+                hex_color(view.effective_accent, 0.68),
+                1.0,
+            )?;
+            draw_text_nowrap(
+                dc,
+                dwrite,
+                "+ Add",
+                kw_lay.add_btn,
+                10.5,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                rgba(255, 255, 255, 0.98),
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
+
+            if kw_lay.chips.is_empty() {
+                draw_text_nowrap(
+                    dc,
+                    dwrite,
+                    "No keywords configured — neutral browser tabs follow normal timer",
+                    RectF {
+                        x: kw_lay.card.x + 12.0,
+                        y: kw_lay.input.y + 36.0,
+                        w: (kw_lay.card.w - 24.0).max(120.0),
+                        h: 20.0,
+                    },
+                    10.0,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    rgba(145, 145, 158, 0.85),
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?;
+            } else {
+                for (idx, chip_r) in kw_lay.chips {
+                    let Some(kw) = view.config.productive_browser_keywords.get(idx) else {
+                        continue;
+                    };
+                    let hov = view.hovered == Some(ControlId::BtnNeutralKeywordRemove(idx));
+                    draw_rounded_card(
+                        dc,
+                        chip_r,
+                        6.0,
+                        if hov { rgba(248, 113, 113, 0.22) } else { hex_color(view.effective_accent, 0.14) },
+                        if hov { rgba(248, 113, 113, 0.65) } else { hex_color(view.effective_accent, 0.42) },
+                        1.0,
+                    )?;
+                    draw_text_nowrap(
+                        dc,
+                        dwrite,
+                        kw,
+                        RectF {
+                            x: chip_r.x + 8.0,
+                            y: chip_r.y,
+                            w: (chip_r.w - 22.0).max(16.0),
+                            h: chip_r.h,
+                        },
+                        10.0,
+                        DWRITE_FONT_WEIGHT_MEDIUM,
+                        rgba(244, 244, 250, 0.95),
+                        DWRITE_TEXT_ALIGNMENT_LEADING,
+                    )?;
+                    draw_text_nowrap(
+                        dc,
+                        dwrite,
+                        "×",
+                        RectF {
+                            x: chip_r.x + chip_r.w - 16.0,
+                            y: chip_r.y,
+                            w: 12.0,
+                            h: chip_r.h,
+                        },
+                        10.5,
+                        DWRITE_FONT_WEIGHT_BOLD,
+                        if hov { rgba(254, 202, 202, 0.98) } else { rgba(190, 195, 210, 0.8) },
+                        DWRITE_TEXT_ALIGNMENT_CENTER,
+                    )?;
+                }
+            }
+            y += kw_lay.block_h;
+        }
     }
     Ok(())
 }
@@ -10386,5 +10691,13 @@ mod tests {
         assert!(l_mob.hit_rects.iter().any(|h| h.id == ControlId::BtnOpenMobileUrl));
         assert_eq!(SettingsTab::from_key(SettingsTab::MobileSync.key()), SettingsTab::MobileSync);
         assert_eq!(SettingsTab::from_key(SettingsTab::System.key()), SettingsTab::System);
+
+        let mut q_sess = base_query(960.0, 660.0, &cfg);
+        q_sess.settings_tab = Some(SettingsTab::Session);
+        q_sess.settings_scroll = 120.0;
+        let l_sess = compute_layout(&q_sess);
+        assert!(l_sess.hit_rects.iter().any(|h| h.id == ControlId::BtnNeutralKeywordBox));
+        assert!(l_sess.hit_rects.iter().any(|h| h.id == ControlId::BtnNeutralKeywordAdd));
+        assert!(l_sess.hit_rects.iter().any(|h| h.id == ControlId::BtnNeutralKeywordRemove(0)));
     }
 }

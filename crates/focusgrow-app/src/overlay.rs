@@ -244,17 +244,18 @@ impl OverlayWindow {
         self.block_all_monitors = block_all;
         let current = self.current_snapshot();
         if current.mode != OverlayMode::None {
-            let monitors = self.detect_target_monitors();
+            let monitors = self.detect_target_monitors_for_mode(current.mode);
             self.rebuild_panes_and_show(monitors, false);
         }
     }
 
     /// Fast ~1ms single-monitor tracking called on every 250ms tick & foreground change.
     pub fn tick_follow_active_monitor(&mut self) {
+        let mode = self.mode();
         if self.block_all_monitors || !self.is_visible() || self.panes.len() != 1 {
             return;
         }
-        let desired = self.detect_target_monitors();
+        let desired = self.detect_target_monitors_for_mode(mode);
         if desired.len() == 1 {
             let cur = self.panes[0].rect_px;
             let nxt = desired[0];
@@ -320,7 +321,7 @@ impl OverlayWindow {
         } else {
             format!("{:02}:{:02}", secs_remaining / 60, secs_remaining % 60)
         };
-        let desired_monitors = self.detect_target_monitors();
+        let desired_monitors = self.detect_target_monitors_for_mode(mode);
         let current_rects: Vec<RECT> = self.panes.iter().map(|p| p.rect_px).collect();
         let monitors_changed = current_rects.len() != desired_monitors.len()
             || current_rects.iter().zip(desired_monitors.iter()).any(|(a, b)| {
@@ -373,7 +374,7 @@ impl OverlayWindow {
                 self.rebuild_panes_and_show(desired_monitors, false);
             }
         } else if need_redraw {
-            if matches!(mode, OverlayMode::FocusBlock | OverlayMode::NeutralOverstayBlock) {
+            if mode == OverlayMode::FocusBlock {
                 if let Some(first) = self.panes.first() {
                     unsafe {
                         let _ = SetForegroundWindow(first.hwnd);
@@ -421,9 +422,14 @@ impl OverlayWindow {
         }
     }
 
-    fn detect_target_monitors(&mut self) -> Vec<RECT> {
+    fn detect_target_monitors_for_mode(&mut self, mode: OverlayMode) -> Vec<RECT> {
+        let dpi_scale = if !self.main_hwnd.0.is_null() {
+            (unsafe { GetDpiForWindow(self.main_hwnd) }.max(96) as f32) / 96.0
+        } else {
+            1.0
+        };
         if self.block_all_monitors {
-            return collect_all_monitors();
+            return collect_all_monitors_for_mode(mode, dpi_scale);
         }
         let fg = unsafe { GetForegroundWindow() };
         let fg_is_pane = self.panes.iter().any(|p| p.hwnd == fg);
@@ -435,6 +441,7 @@ impl OverlayWindow {
         let mut pt = POINT::default();
         let pt_ok = unsafe { GetCursorPos(&mut pt).is_ok() };
 
+        let same_mode = self.mode() == mode;
         let hmon = if fg_valid_external && fg.0 as isize != self.last_fg_hwnd {
             self.last_fg_hwnd = fg.0 as isize;
             if pt_ok {
@@ -448,8 +455,17 @@ impl OverlayWindow {
         {
             self.last_cursor_pt = pt;
             unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) }
-        } else if let Some(first) = self.panes.first() {
-            return vec![first.rect_px];
+        } else if same_mode {
+            if let Some(first) = self.panes.first() {
+                return vec![first.rect_px];
+            }
+            if fg_valid_external {
+                unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) }
+            } else if pt_ok {
+                unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) }
+            } else {
+                unsafe { MonitorFromWindow(self.main_hwnd, MONITOR_DEFAULTTONEAREST) }
+            }
         } else if fg_valid_external {
             unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) }
         } else if pt_ok {
@@ -463,14 +479,15 @@ impl OverlayWindow {
             ..Default::default()
         };
         if unsafe { GetMonitorInfoW(hmon, &mut mi).as_bool() } {
-            return vec![mi.rcMonitor];
+            return vec![overlay_rect_for_mode(mi.rcMonitor, mi.rcWork, mode, dpi_scale)];
         }
-        vec![RECT {
+        let fallback = RECT {
             left: 0,
             top: 0,
             right: 1920,
             bottom: 1080,
-        }]
+        };
+        vec![overlay_rect_for_mode(fallback, fallback, mode, dpi_scale)]
     }
 
     pub fn hide(&mut self) {
@@ -661,39 +678,85 @@ fn push_action(shared: &Arc<Mutex<OverlayShared>>, action: OverlayAction) {
     }
 }
 
-fn collect_all_monitors() -> Vec<RECT> {
+fn overlay_rect_for_mode(
+    rc_mon: RECT,
+    rc_work: RECT,
+    mode: OverlayMode,
+    dpi_scale: f32,
+) -> RECT {
+    if mode != OverlayMode::NeutralOverstayBlock {
+        return rc_mon;
+    }
+    // Leave top browser tab/address bar (~116 DIP) and bottom taskbar unobstructed so the user
+    // can open/switch to a productive tab or app while still blocking the content viewport.
+    let top_gap = (116.0 * dpi_scale.max(1.0)).round() as i32;
+    let min_h = (240.0 * dpi_scale.max(1.0)).round() as i32;
+    let work_h = (rc_work.bottom - rc_work.top).max(1);
+    let top = if work_h > min_h + top_gap {
+        rc_work.top + top_gap
+    } else {
+        rc_work.top
+    };
+    RECT {
+        left: rc_work.left,
+        top,
+        right: rc_work.right,
+        bottom: rc_work.bottom.max(top + 1),
+    }
+}
+
+fn collect_all_monitors_for_mode(mode: OverlayMode, dpi_scale: f32) -> Vec<RECT> {
+    struct EnumCtx {
+        rects: Vec<RECT>,
+        mode: OverlayMode,
+        dpi_scale: f32,
+    }
 
     unsafe extern "system" fn enum_mon_proc(
-        _hmon: HMONITOR,
+        hmon: HMONITOR,
         _hdc: HDC,
         rc: *mut RECT,
         data: LPARAM,
     ) -> BOOL {
-        if !rc.is_null() {
-            let out = &mut *(data.0 as *mut Vec<RECT>);
-            out.push(*rc);
+        let ctx = &mut *(data.0 as *mut EnumCtx);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            ctx.rects
+                .push(overlay_rect_for_mode(mi.rcMonitor, mi.rcWork, ctx.mode, ctx.dpi_scale));
+        } else if !rc.is_null() {
+            ctx.rects
+                .push(overlay_rect_for_mode(*rc, *rc, ctx.mode, ctx.dpi_scale));
         }
         BOOL(1)
     }
 
-    let mut rects = Vec::<RECT>::new();
+    let mut ctx = EnumCtx {
+        rects: Vec::new(),
+        mode,
+        dpi_scale,
+    };
     unsafe {
         let _ = EnumDisplayMonitors(
             None,
             None,
             Some(enum_mon_proc),
-            LPARAM(&mut rects as *mut Vec<RECT> as isize),
+            LPARAM(&mut ctx as *mut EnumCtx as isize),
         );
     }
-    if rects.is_empty() {
-        rects.push(RECT {
+    if ctx.rects.is_empty() {
+        let fallback = RECT {
             left: 0,
             top: 0,
             right: 1920,
             bottom: 1080,
-        });
+        };
+        ctx.rects
+            .push(overlay_rect_for_mode(fallback, fallback, mode, dpi_scale));
     }
-    rects
+    ctx.rects
 }
 
 #[cfg(test)]
@@ -740,8 +803,10 @@ fn overlay_buttons_layout(w: f32, h: f32, snap: &OverlaySnapshot) -> Vec<Overlay
             });
             x += bw + gap;
         }
-    } else if matches!(snap.mode, OverlayMode::FocusBlock) {
-        let bw = 180.0;
+    } else if snap.mode == OverlayMode::FocusBlock
+        || (snap.mode == OverlayMode::NeutralOverstayBlock && snap.passes_available > 0)
+    {
+        let bw = 210.0;
         let bh = 36.0;
         hits.push(OverlayButtonHit {
             id: OverlayButtonId::Close,
@@ -801,10 +866,18 @@ fn draw_overlay(
             "#FB923C",
             rgba(254, 215, 170, 0.95),
             "TIME TO RETURN TO FOCUS".to_string(),
-            format!(
-                "You have stayed too long in neutral apps ({}).\nSwitch back (Alt+Tab) to your productive workspace to resume.\nRequires at least 5 minutes of sustained focus to unblock.",
-                if snap.target_label.is_empty() { "neutral app" } else { &snap.target_label }
-            ),
+            if snap.passes_available > 0 {
+                format!(
+                    "Viewport locked due to overstay in neutral apps ({}).\nUse the top tab/address bar or taskbar to open a productive tab/app (2m to unlock),\nor press [Esc] to snooze 5m ({} left).",
+                    if snap.target_label.is_empty() { "neutral app" } else { &snap.target_label },
+                    snap.passes_available
+                )
+            } else {
+                format!(
+                    "Viewport locked due to overstay in neutral apps ({}) — snoozes used up.\nUse the top tab/address bar or taskbar to switch to a productive tab/app.\nRequires 2 minutes of sustained focus to unlock.",
+                    if snap.target_label.is_empty() { "neutral app" } else { &snap.target_label }
+                )
+            },
         ),
         OverlayMode::FocusBlock | OverlayMode::None => {
             let title = if snap.target_label.is_empty() {
@@ -910,11 +983,16 @@ fn draw_overlay(
 
     // Action buttons
     for btn in overlay_buttons_layout(w, h, snap) {
+        let close_label = if snap.mode == OverlayMode::NeutralOverstayBlock {
+            format!("[Esc] Snooze 5m ({} left)", snap.passes_available)
+        } else {
+            "[Esc] Return to Work".to_string()
+        };
         let label = match btn.id {
             OverlayButtonId::Pass5 => "[1] 5 Min Pass",
             OverlayButtonId::Pass10 => "[2] 10 Min Pass",
             OverlayButtonId::Pass15 => "[3] 15 Min Pass",
-            OverlayButtonId::Close => "[Esc] Return to Work",
+            OverlayButtonId::Close => close_label.as_str(),
         };
         let is_close = btn.id == OverlayButtonId::Close;
         let fill = if is_close {
@@ -1124,10 +1202,14 @@ unsafe extern "system" fn overlay_wnd_proc(
                     .lock()
                     .map(|s| s.snapshot.clone())
                     .unwrap_or_default();
-                if matches!(snap.mode, OverlayMode::FocusBlock) {
+                if snap.mode == OverlayMode::FocusBlock
+                    || (snap.mode == OverlayMode::NeutralOverstayBlock && snap.passes_available > 0)
+                {
                     if vk == VK_ESCAPE.0 {
-                        if let Ok(mut guard) = pane.shared.lock() {
-                            guard.dismissed_domain = snap.target_label;
+                        if matches!(snap.mode, OverlayMode::FocusBlock) {
+                            if let Ok(mut guard) = pane.shared.lock() {
+                                guard.dismissed_domain = snap.target_label;
+                            }
                         }
                         push_action(&pane.shared, OverlayAction::Dismissed);
                         return LRESULT(0);
@@ -1196,15 +1278,33 @@ mod tests {
     }
 
     #[test]
-    fn neutral_overstay_has_no_dismiss_buttons() {
-        let snap = OverlaySnapshot {
+    fn neutral_overstay_exposes_snooze_button_only_while_snoozes_remain() {
+        let mut snap = OverlaySnapshot {
             mode: OverlayMode::NeutralOverstayBlock,
             timer_text: "20:00".to_string(),
             target_label: "msedge.exe".to_string(),
             quote: pick_quote(OverlayMode::NeutralOverstayBlock, 0).to_string(),
-            passes_available: 0,
+            passes_available: 2,
         };
+        let btns = overlay_buttons_layout(1920.0, 1080.0, &snap);
+        assert_eq!(btns.len(), 1);
+        assert_eq!(btns[0].id, OverlayButtonId::Close);
+
+        snap.passes_available = 0;
         assert!(overlay_buttons_layout(1920.0, 1080.0, &snap).is_empty());
+    }
+
+    #[test]
+    fn neutral_overlay_rect_leaves_top_toolbar_and_taskbar_clickable() {
+        let mon = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1032 };
+        let neutral_rc = overlay_rect_for_mode(mon, work, OverlayMode::NeutralOverstayBlock, 1.0);
+        assert_eq!(neutral_rc.top, 116);
+        assert_eq!(neutral_rc.bottom, 1032);
+
+        let focus_rc = overlay_rect_for_mode(mon, work, OverlayMode::FocusBlock, 1.0);
+        assert_eq!(focus_rc.top, 0);
+        assert_eq!(focus_rc.bottom, 1080);
     }
 
     #[test]

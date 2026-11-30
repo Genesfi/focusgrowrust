@@ -1,0 +1,133 @@
+# 🍏 FocusGrow macOS Porting Plan & Architectural Roadmap
+
+Rencana komprehensif migrasi dan arsitektur untuk membangun dan menjalankan **FocusGrow** di **macOS**, mengacu pada pola arsitektur cross-platform yang sudah terbukti pada **`ytm-rs`**.
+
+---
+
+## 1. Ringkasan Eksekutif & Analisis Komparatif
+
+Saat ini **FocusGrow** dibangun sebagai aplikasi native Windows berkinerja tinggi menggunakan `windows-rs` (Direct2D, DirectComposition, WASAPI, Win32 HWND, dan SetWinEventHook). Sementara itu, **ytm-rs** dirancang sejak awal dengan arsitektur cross-platform (`eframe`/`winit`, `wgpu`, `rodio`/`cpal`, `tray-icon`, `rfd`, dan `souvlaki`).
+
+```mermaid
+flowchart TD
+    subgraph FocusGrow_Current["FocusGrow Windows Architecture"]
+        Core1["focusgrow-core\n(Pure Rust Logic)"]
+        Audio1["focusgrow-audio\n(WASAPI + Synth)"]
+        Gfx1["focusgrow-gfx\n(D3D11 + D2D + DComp + WIC)"]
+        App1["focusgrow-app\n(Win32 HWND + D2D ui.rs + SetWinEventHook)"]
+    end
+
+    subgraph FocusGrow_Target["FocusGrow Cross-Platform Architecture (Target)"]
+        Core2["focusgrow-core\n(Cross-platform directories)"]
+        Audio2["focusgrow-audio\n(cpal backend: CoreAudio / WASAPI)"]
+        Gfx2["focusgrow-gfx\n(Canvas Abstraction: tiny-skia / wgpu + image crate)"]
+        App2["focusgrow-app\n(winit/tao + tray-icon + rfd + NSWorkspace/Cocoa)"]
+    end
+
+    FocusGrow_Current ==>|Migrasi Bertahap| FocusGrow_Target
+```
+
+---
+
+## 2. Audit Kesiapan per Crate
+
+| Crate | Status Portabilitas | Perubahan Utama yang Dibutuhkan |
+| :--- | :---: | :--- |
+| **`focusgrow-core`** | **95% Siap** | Ganti resolusi path `%LOCALAPPDATA%` di `config.rs` dengan crate `directories` (`~/Library/Application Support/FocusGrow`). |
+| **`focusgrow-audio`** | **80% Siap** | `synth.rs` (1.300+ baris) sudah 100% pure Rust PCM math. Ganti modul `wasapi.rs` dengan `cpal` (CoreAudio di Mac, WASAPI di Win). |
+| **`focusgrow-gfx`** | **Perlu Refactor** | Ganti `gif_decoder.rs` (WIC COM) dengan crate `image`. Ganti DirectComposition/DXGI dengan software framebuffer atau surface `wgpu`/Metal. |
+| **`focusgrow-app`** | **Refactor Besar** | Pisahkan Win32 message loop & D2D drawing (`ui.rs` 10k baris) ke canvas abstraction + `winit`/`tao`, `tray-icon`, dan `rfd`. Port `app_guard.rs` ke `NSWorkspace`/Cocoa. |
+
+---
+
+## 3. Strategi Teknis Berdasarkan Pola `ytm-rs`
+
+### A. Windowing & Multi-Window Management
+- **Masalah**: FocusGrow saat ini menggunakan Win32 `CreateWindowExW` untuk Main Window, Floating PiP Widget, Transparent Click-through Overlay, dan Peeking Vinyl.
+- **Solusi**: Gunakan `winit` atau `tao` (seperti di `ytm-rs`).
+  - `WindowAttributes::default().with_decorations(false).with_transparent(true).with_always_on_top(true)` untuk PiP Widget & Overlays.
+  - Untuk macOS window traffic lights (close, minimize, zoom) gunakan `objc2-app-kit` (pola `titlebar.rs` di `ytm-rs`).
+
+### B. Rendering UI (`ui.rs` & `focusgrow-gfx`)
+- **Masalah**: `ui.rs` memanggil `ID2D1DeviceContext` secara masif (10.390 baris).
+- **Pendekatan Rekomendasi (2D Canvas Abstraction)**:
+  - Buat trait `CanvasRenderer` yang memiliki fungsi primitif:
+    - `fill_rect(rect, color, radius)`
+    - `stroke_rect(rect, color, stroke_width)`
+    - `draw_text(text, font_style, point, color)`
+    - `draw_path(points, is_closed, fill_or_stroke)`
+    - `draw_image(bitmap, src_rect, dst_rect)`
+  - Di macOS (dan cross-platform): Implementasikan backend dengan **`tiny-skia`** + `softbuffer` atau `wgpu`.
+  - Di Windows: Bisa tetap memakai `Direct2D` (jika diinginkan) atau seragam menggunakan backend cross-platform.
+  - Alternatif: Porting ke `egui`/`eframe` persis `ytm-rs`, namun memerlukan penulisan ulang seluruh widget visual dari awal.
+
+### C. Audio I/O (`focusgrow-audio`)
+- **Masalah**: `wasapi.rs` menggunakan COM `IMMDeviceEnumerator` dan `IAudioClient`.
+- **Solusi**: Tambahkan dependency `cpal`.
+  - Hubungkan buffer `SynthBank` di `synth.rs` langsung ke callback output stream `cpal::Stream`.
+  - `cpal` otomatis menggunakan **CoreAudio** di macOS dengan latency sangat rendah, dan tetap bisa memakai **WASAPI** di Windows.
+
+### D. Distraction Guard & System Hooks (`app_guard.rs`)
+- **Masalah**: `SetWinEventHook` dan `OpenProcess` adalah API eksklusif Windows.
+- **Solusi macOS**:
+  - Gunakan `NSWorkspace` via `objc2-app-kit`:
+    ```rust
+    // Deteksi aplikasi aktif di depan
+    let front_app = NSWorkspace::sharedWorkspace().frontmostApplication();
+    let bundle_id = front_app.bundleIdentifier();
+    let app_name = front_app.localizedName();
+    
+    // Tutup / terminate aplikasi terlarang
+    front_app.terminate();
+    ```
+  - Deteksi System Idle time di Mac: `CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType)`.
+
+### E. System Tray & Native Dialogs
+- **System Tray**: Ganti Win32 `Shell_NotifyIconW` dengan `tray-icon` (dari Tauri team, digunakan juga di `ytm-rs`).
+- **File Dialog**: Ganti Win32 `IFileOpenDialog` dengan `rfd` (Rust File Dialog) yang otomatis memanggil `NSOpenPanel` native di macOS.
+
+---
+
+## 4. Rencana Kerja & Tahapan Implementasi (Roadmap)
+
+### 📌 Fase 1: Pembersihan Core & Dependensi Cross-Platform
+- [ ] **1.1**: Update `focusgrow-core/src/config.rs`:
+  - Tambahkan dependency `directories = "6.0"` di workspace.
+  - Ganti `LOCALAPPDATA` dengan `ProjectDirs::from("com", "focusgrow", "FocusGrow")`.
+- [ ] **1.2**: Update `focusgrow-gfx/src/gif_decoder.rs`:
+  - Ganti decoder WIC dengan crate `image = "0.25"` untuk decode frame GIF & PNG.
+- [ ] **1.3**: Update `file_dialog.rs`:
+  - Ganti implementasi COM dengan `rfd::FileDialog`.
+
+### 📌 Fase 2: Modernisasi Audio Engine (`focusgrow-audio`)
+- [ ] **2.1**: Tambahkan `cpal = "0.15"` ke `focusgrow-audio`.
+- [ ] **2.2**: Buat modul `crates/focusgrow-audio/src/cpal_output.rs`.
+- [ ] **2.3**: Buat abstraksi trait `AudioOutputDevice` dan conditionally compile:
+  - `#[cfg(windows)] mod wasapi;`
+  - `#[cfg(target_os = "macos")] mod cpal_output;` (atau `cpal` untuk semua OS).
+
+### 📌 Fase 3: Abstraksi UI Canvas & Backend Rendering
+- [ ] **3.1**: Definisikan interface rendering 2D generic (`CanvasBackend`).
+- [ ] **3.2**: Implementasikan software/GPU canvas (`tiny-skia` + `softbuffer` atau `wgpu`).
+- [ ] **3.3**: Adaptasikan fungsi `render_ui` di `ui.rs` agar menggambar ke `CanvasBackend` ketimbang langsung ke `ID2D1DeviceContext`.
+
+### 📌 Fase 4: Windowing & Event Loop
+- [ ] **4.1**: Tambahkan `winit` / `tao` ke `focusgrow-app`.
+- [ ] **4.2**: Refactor `main.rs` untuk memisahkan logika message loop Win32 ke dalam modul OS backend (`platform/windows.rs` dan `platform/macos.rs`).
+- [ ] **4.3**: Implementasikan Floating PiP dan Overlay menggunakan atribut native window macOS (frameless, transparent, level floating).
+
+### 📌 Fase 5: Porting Distraction Guard (`app_guard.rs`)
+- [ ] **5.1**: Buat modul `app_guard/macos.rs` menggunakan `objc2-app-kit`.
+- [ ] **5.2**: Implementasikan hook aktivasi aplikasi (`NSWorkspaceDidActivateApplicationNotification`).
+- [ ] **5.3**: Implementasikan fungsi idle time dan force close via Cocoa.
+
+### 📌 Fase 6: Packaging & Distribusi macOS (`FocusGrow.app`)
+Mengadopsi struktur `macos/` dari `ytm-rs`:
+- [ ] **6.1**: Buat `macos/Info.plist`:
+  - Identifier: `com.focusgrow.app`
+  - Hak akses: Accessibility API (`NSAccessibilityUsageDescription`) untuk distraction guard.
+- [ ] **6.2**: Buat skrip `macos/bundle.sh`:
+  - Build target: `cargo build --release --target aarch64-apple-darwin` (Apple Silicon) & `x86_64-apple-darwin` (Intel).
+  - Susun direktori bundle: `FocusGrow.app/Contents/MacOS` dan `FocusGrow.app/Contents/Resources`.
+  - Buat icon `.icns` dari `ui/icon.png` via `sips` dan `iconutil`.
+  - Ad-hoc codesign: `codesign --force --sign - FocusGrow.app`.

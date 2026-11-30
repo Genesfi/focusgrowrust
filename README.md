@@ -89,7 +89,7 @@
   <img src="docs/screenshots/neutral_overstay_overlay.jpg" width="48%" alt="Neutral App Overstay Guard Overlay" />
 </p>
 <p align="center">
-  <i>Event-driven <code>SetWinEventHook</code> &amp; UI Automation distraction guard across single or all monitors, with 5-second close countdowns, neutral app overstay locks, emergency website passes, and multi-monitor rest/prayer locks.</i>
+  <i>Event-driven <code>SetWinEventHook</code> &amp; UI Automation distraction guard across single or all monitors, with 5-second close countdowns, viewport-scoped neutral overstay locks with productive keyword exemptions, emergency website passes, and multi-monitor rest/prayer locks.</i>
 </p>
 
 ---
@@ -103,8 +103,11 @@
 
 ### 🛡️ Distraction Guard & Companion Sync
 - **App & Tab Inspector**: Hooks foreground transitions via `SetWinEventHook` + inspects Chromium/Edge/Firefox URLs via Windows UI Automation.
-- **HTTP Bridge (`0.0.0.0:8766`) & QR Mobile Sync**: Connects browser extensions and Android companion with live cooldown passes and QR onboarding.
-- **Full-Screen Overlays**: Multi-monitor `FocusBlock`, `RestBreak`, `PrayerBreak`, `AutoCloseWarning` (5s), and `NeutralOverstayBlock` screens with randomized motivational quotes.
+- **HTTP Bridge (`0.0.0.0:8766`) & QR Mobile Sync**: Connects browser extensions and Android companion with live cooldown passes, active tab context sync, and QR onboarding.
+- **Smart Neutral Overstay Guard**:
+  - **Productive Browser Keywords**: Configurable URL/title/domain keywords in **Settings → Session** (e.g., `tutorial`, `mv`, `pinterest.com`, `deviantart.com`, `tbm=isch`) classify matching research/tutorial tabs as productive and exempt them from restricted-site blocking (while keeping YouTube `/shorts/` blocked).
+  - **Viewport-Scoped Soft-Block & Bounded Snooze**: Locks the content viewport while keeping the top browser tab/address bar and taskbar clickable to open or switch to productive workspaces, with up to 2× 5-minute `[Esc]` snoozes before requiring 2 minutes of sustained focus to unlock.
+- **Full-Screen Overlays**: Multi-monitor `FocusBlock`, `RestBreak`, `PrayerBreak`, `PrayerCountdown` (5s), and `AutoCloseWarning` (5s) screens with randomized motivational quotes.
 
 ### 🕌 Prayer Times & Anti-Bypass Lock
 - **Astronomical Prayer Times Calculation**: Subuh (`20°`), Isya (`18°`), Ashar Syafi'i, Dzuhur, Maghrib, and Dhuha with adjustable **Schedule Offset** (`-15` to `+15` mins).

@@ -354,6 +354,7 @@ pub struct AppConfig {
     pub neutral_overstay_enabled: bool,
     pub neutral_overstay_mins: u32,
     pub neutral_softblock_enabled: bool,
+    pub productive_browser_keywords: Vec<String>,
     pub block_all_monitors: bool,
     pub auto_pip: bool,
     pub auto_pip_on_blur: bool,
@@ -454,6 +455,7 @@ impl Default for AppConfig {
             neutral_overstay_enabled: true,
             neutral_overstay_mins: 15,
             neutral_softblock_enabled: true,
+            productive_browser_keywords: default_productive_browser_keywords(),
             block_all_monitors: false,
             auto_pip: false,
             auto_pip_on_blur: false,
@@ -482,6 +484,31 @@ impl Default for AppConfig {
             spotify_sync_enabled: true,
         }
     }
+}
+
+pub fn default_productive_browser_keywords() -> Vec<String> {
+    [
+        "tutorial",
+        "how to",
+        "course",
+        "documentation",
+        "reference",
+        "mv",
+        "music video",
+        "breakdown",
+        "pinterest.com",
+        "deviantart.com",
+        "artstation.com",
+        "behance.net",
+        "github.com",
+        "stackoverflow.com",
+        "tbm=isch",
+        "udm=2",
+        "localhost",
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect()
 }
 
 pub fn default_app_category(exe_name: &str) -> &'static str {
@@ -609,6 +636,15 @@ impl AppConfig {
             self.timer_subtitle_mode = "countdown".to_string();
         }
         self.ambient.sanitize();
+        let mut seen = std::collections::HashSet::new();
+        self.productive_browser_keywords = self
+            .productive_browser_keywords
+            .iter()
+            .map(|k| k.trim().to_ascii_lowercase())
+            .filter(|k| !k.is_empty() && k.chars().count() <= 64)
+            .filter(|k| seen.insert(k.clone()))
+            .take(64)
+            .collect();
         if self.recent_gifs.len() > 5 {
             self.recent_gifs.truncate(5);
         }

@@ -1,4 +1,4 @@
-use focusgrow_core::domain_matches;
+use focusgrow_core::{browser_tab_matches_productive_keywords, domain_matches};
 use serde::Deserialize;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -25,6 +25,7 @@ pub struct BridgeShared {
     pub state_json: String,
     pub is_focusing_unpaused: bool,
     pub restricted_domains: Vec<String>,
+    pub productive_keywords: Vec<String>,
     pub active_pass_domains: Vec<(String, u32)>,
     pub incoming: VecDeque<BridgeCommand>,
 }
@@ -36,6 +37,7 @@ impl Default for BridgeShared {
             state_json: "{}".to_string(),
             is_focusing_unpaused: false,
             restricted_domains: Vec::new(),
+            productive_keywords: Vec::new(),
             active_pass_domains: Vec::new(),
             incoming: VecDeque::new(),
         }
@@ -86,6 +88,7 @@ impl HttpBridgeServer {
         state_json: String,
         is_focusing_unpaused: bool,
         restricted_domains: Vec<String>,
+        productive_keywords: Vec<String>,
         active_pass_domains: Vec<(String, u32)>,
     ) {
         if let Ok(mut guard) = self.shared.lock() {
@@ -93,6 +96,7 @@ impl HttpBridgeServer {
             guard.state_json = state_json;
             guard.is_focusing_unpaused = is_focusing_unpaused;
             guard.restricted_domains = restricted_domains;
+            guard.productive_keywords = productive_keywords;
             guard.active_pass_domains = active_pass_domains;
         }
     }
@@ -190,26 +194,46 @@ fn handle_client(stream: &mut TcpStream, hwnd_raw: isize, shared: &Arc<Mutex<Bri
                 },
             );
         }
+        let tab_url = check.url.unwrap_or_default();
+        let tab_title = check.title.unwrap_or_default();
         if !check.domain.is_empty() {
             queue_command(
                 hwnd_raw,
                 shared,
                 BridgeCommand::ActiveTab {
-                    url: check.url.unwrap_or_default(),
+                    url: tab_url.clone(),
                     domain: check.domain.clone(),
-                    title: check.title.unwrap_or_default(),
+                    title: tab_title.clone(),
                 },
             );
         }
 
-        let (status, remaining_sec) = shared
+        let (status, remaining_sec, restricted_sites, productive_keywords, is_productive_tab) = shared
             .lock()
-            .map(|s| evaluate_domain_status(&s, &check.domain))
-            .unwrap_or(("ok", 0));
+            .map(|s| {
+                let prod = browser_tab_matches_productive_keywords(
+                    &tab_url,
+                    &check.domain,
+                    &tab_title,
+                    &s.productive_keywords,
+                );
+                let (st, rem) = evaluate_domain_status(&s, &tab_url, &check.domain, &tab_title);
+                (
+                    st,
+                    rem,
+                    s.restricted_domains.clone(),
+                    s.productive_keywords.clone(),
+                    prod,
+                )
+            })
+            .unwrap_or(("ok", 0, Vec::new(), Vec::new(), false));
         let resp_json = serde_json::json!({
             "status": status,
             "domain": check.domain,
             "remainingSec": remaining_sec,
+            "isProductiveTab": is_productive_tab,
+            "restrictedSites": restricted_sites,
+            "productiveKeywords": productive_keywords,
         })
         .to_string();
         write_json_response(stream, 200, "OK", &resp_json);
@@ -228,8 +252,16 @@ fn queue_command(hwnd_raw: isize, shared: &Arc<Mutex<BridgeShared>>, cmd: Bridge
     }
 }
 
-fn evaluate_domain_status(shared: &BridgeShared, domain: &str) -> (&'static str, u32) {
+fn evaluate_domain_status(
+    shared: &BridgeShared,
+    url: &str,
+    domain: &str,
+    title: &str,
+) -> (&'static str, u32) {
     if !shared.is_focusing_unpaused || domain.is_empty() {
+        return ("ok", 0);
+    }
+    if browser_tab_matches_productive_keywords(url, domain, title, &shared.productive_keywords) {
         return ("ok", 0);
     }
     let low = domain.trim().to_ascii_lowercase();
@@ -332,17 +364,26 @@ mod tests {
         let mut shared = BridgeShared::default();
         shared.is_focusing_unpaused = true;
         shared.restricted_domains = vec!["youtube.com".to_string()];
-        assert_eq!(evaluate_domain_status(&shared, "www.youtube.com"), ("blocked", 0));
+        shared.productive_keywords = vec!["tutorial".to_string(), "mv".to_string()];
+        assert_eq!(
+            evaluate_domain_status(&shared, "https://www.youtube.com/watch?v=1", "www.youtube.com", "Funny Cat Compilation"),
+            ("blocked", 0)
+        );
+        // Productive keyword exempts tutorial/reference tabs from restriction
+        assert_eq!(
+            evaluate_domain_status(&shared, "https://www.youtube.com/watch?v=2", "www.youtube.com", "After Effects MV Tutorial"),
+            ("ok", 0)
+        );
 
         shared.active_pass_domains.push(("youtube.com".to_string(), 240));
-        assert_eq!(evaluate_domain_status(&shared, "youtube.com"), ("ok", 240));
+        assert_eq!(evaluate_domain_status(&shared, "", "youtube.com", ""), ("ok", 240));
 
         // Regression test: netflix.com must never be blocked by x.com substring match
         shared.restricted_domains.push("x.com".to_string());
-        assert_eq!(evaluate_domain_status(&shared, "netflix.com"), ("ok", 0));
-        assert_eq!(evaluate_domain_status(&shared, "www.netflix.com"), ("ok", 0));
-        assert_eq!(evaluate_domain_status(&shared, "x.com"), ("blocked", 0));
-        assert_eq!(evaluate_domain_status(&shared, "mobile.x.com"), ("blocked", 0));
+        assert_eq!(evaluate_domain_status(&shared, "", "netflix.com", ""), ("ok", 0));
+        assert_eq!(evaluate_domain_status(&shared, "", "www.netflix.com", ""), ("ok", 0));
+        assert_eq!(evaluate_domain_status(&shared, "", "x.com", ""), ("blocked", 0));
+        assert_eq!(evaluate_domain_status(&shared, "", "mobile.x.com", ""), ("blocked", 0));
     }
 }
 
