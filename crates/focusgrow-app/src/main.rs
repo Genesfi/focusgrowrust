@@ -1280,6 +1280,8 @@ impl AppState {
         let (today, ..) = local_date_and_hour();
         let mut changed = self.stats.rollover_if_needed(&today);
         if changed {
+            self.stats
+                .recalculate_streaks(&today, self.config.daily_goal_minutes);
             let _ = self.stats.save();
         }
         let prev_label = self.next_prayer_label.clone();
@@ -1421,6 +1423,8 @@ impl AppState {
         let cur_hour_idx = st.wHour as usize;
         let rolled = self.stats.rollover_if_needed(&today);
         if rolled {
+            self.stats
+                .recalculate_streaks(&today, self.config.daily_goal_minutes);
             let _ = self.stats.save();
         }
 
@@ -1468,7 +1472,9 @@ impl AppState {
         if let Some(completed_phase) = res.phase_completed {
             self.warned_5m_phase = None;
             self.warned_1m_phase = None;
-            if completed_phase == SessionPhase::Resting && self.config.is_health_mode {
+            if completed_phase == SessionPhase::Resting
+                && (self.config.is_health_mode || !self.config.skip_breaks)
+            {
                 self.stats
                     .record_health_stand(&today, self.config.daily_goal_minutes);
                 let _ = self.stats.save();
@@ -5018,7 +5024,8 @@ fn run_app() -> Result<()> {
         });
 
     let (today, ..) = local_date_and_hour();
-    let stats = DailyStats::load(&today);
+    let mut stats = DailyStats::load(&today);
+    stats.recalculate_streaks(&today, config.daily_goal_minutes);
     let mut timer = FocusTimer::new(
         config.total_focus_minutes,
         config.focus_minutes,

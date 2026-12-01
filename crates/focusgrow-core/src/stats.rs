@@ -31,6 +31,12 @@ pub struct DailyStats {
     pub ignored_nudges: BTreeMap<String, u32>,
     #[serde(skip)]
     sec_accum: u32,
+    #[serde(skip)]
+    pub focus_freeze_ready: bool,
+    #[serde(skip)]
+    pub focus_freeze_used_yesterday: bool,
+    #[serde(skip)]
+    pub focus_freeze_progress: u32,
 }
 
 impl Default for DailyStats {
@@ -51,6 +57,9 @@ impl Default for DailyStats {
             work_windows: BTreeMap::new(),
             ignored_nudges: BTreeMap::new(),
             sec_accum: 0,
+            focus_freeze_ready: false,
+            focus_freeze_used_yesterday: false,
+            focus_freeze_progress: 0,
         }
     }
 }
@@ -89,6 +98,9 @@ impl DailyStats {
     pub fn is_shielded_today(&self) -> bool {
         self.health_completed_breaks_today >= self.health_daily_goal_breaks.max(1)
     }
+
+/// Consecutive successful days required to earn 1 Auto Streak Freeze (max 1 stored).
+pub const STREAK_FREEZE_EARN_DAYS: u32 = 14;
 
     pub fn is_goal_met_with_tolerance(mins: u32, daily_goal_minutes: u32) -> bool {
         if mins == 0 {
@@ -130,7 +142,70 @@ impl DailyStats {
         *self.health_history.get(date).unwrap_or(&0)
     }
 
-    /// Recomputes both Focus Streak and Posture Streak matching WebView2's Shield/Freeze logic.
+    fn compute_streak_with_freeze<F>(&self, today_date: &str, eval_day: F) -> (u32, bool, bool, u32)
+    where
+        F: Fn(&str) -> (bool, bool), // (is_met, is_shielded)
+    {
+        let mut streak = 0u32;
+        let mut unbroken_since_freeze = 0u32;
+        let mut freeze_ready = false;
+        let mut used_yesterday = false;
+        let yesterday = prev_iso_date(today_date);
+
+        let earliest = [self.history.keys().next(), self.health_history.keys().next()]
+            .into_iter()
+            .flatten()
+            .min()
+            .cloned();
+        if let Some(earliest) = earliest {
+            let mut cursor = earliest;
+            let mut steps = 0usize;
+            while cursor.as_str() < today_date && steps < 3650 {
+                let (met, shielded) = eval_day(&cursor);
+                if met {
+                    streak += 1;
+                    unbroken_since_freeze += 1;
+                    if unbroken_since_freeze >= Self::STREAK_FREEZE_EARN_DAYS {
+                        freeze_ready = true;
+                    }
+                } else if shielded {
+                    unbroken_since_freeze += 1;
+                    if unbroken_since_freeze >= Self::STREAK_FREEZE_EARN_DAYS {
+                        freeze_ready = true;
+                    }
+                } else if freeze_ready && streak > 0 {
+                    // Consume earned Streak Freeze for 1 missed day without incrementing or breaking.
+                    freeze_ready = false;
+                    unbroken_since_freeze = 0;
+                    if cursor == yesterday {
+                        used_yesterday = true;
+                    }
+                } else {
+                    streak = 0;
+                    freeze_ready = false;
+                    unbroken_since_freeze = 0;
+                }
+                cursor = next_iso_date(&cursor);
+                steps += 1;
+            }
+        }
+
+        if eval_day(today_date).0 {
+            streak += 1;
+            unbroken_since_freeze += 1;
+            if unbroken_since_freeze >= Self::STREAK_FREEZE_EARN_DAYS {
+                freeze_ready = true;
+            }
+        }
+        (
+            streak,
+            freeze_ready,
+            used_yesterday,
+            unbroken_since_freeze.min(Self::STREAK_FREEZE_EARN_DAYS),
+        )
+    }
+
+    /// Recomputes both Focus Streak and Posture Streak with Shield + Auto Streak Freeze.
     pub fn recalculate_streaks(&mut self, today_date: &str, daily_goal_minutes: u32) {
         if today_date.is_empty() {
             return;
@@ -138,44 +213,30 @@ impl DailyStats {
         let goal_mins = daily_goal_minutes.max(15);
         let goal_breaks = self.health_daily_goal_breaks.max(1);
 
-        let mut focus_streak = 0u32;
-        if Self::is_goal_met_with_tolerance(self.day_minutes(today_date, today_date), goal_mins) {
-            focus_streak += 1;
-        }
-        let mut cursor = prev_iso_date(today_date);
-        for _ in 0..365 {
-            let mins = self.day_minutes(&cursor, today_date);
-            let breaks = self.day_health_breaks(&cursor, today_date);
-            if Self::is_goal_met_with_tolerance(mins, goal_mins) {
-                focus_streak += 1;
-            } else if breaks >= goal_breaks {
-                // Posture stand goal shields work focus streak without breaking it.
-            } else {
-                break;
-            }
-            cursor = prev_iso_date(&cursor);
-        }
+        let (focus_streak, freeze_ready, used_yesterday, freeze_progress) =
+            self.compute_streak_with_freeze(today_date, |d| {
+                let mins = self.day_minutes(d, today_date);
+                let breaks = self.day_health_breaks(d, today_date);
+                (
+                    Self::is_goal_met_with_tolerance(mins, goal_mins),
+                    breaks >= goal_breaks,
+                )
+            });
         if !self.history.is_empty() {
             self.streak_days = focus_streak;
         }
+        self.focus_freeze_ready = freeze_ready;
+        self.focus_freeze_used_yesterday = used_yesterday;
+        self.focus_freeze_progress = freeze_progress;
 
-        let mut health_streak = 0u32;
-        if self.day_health_breaks(today_date, today_date) >= goal_breaks {
-            health_streak += 1;
-        }
-        let mut h_cursor = prev_iso_date(today_date);
-        for _ in 0..365 {
-            let breaks = self.day_health_breaks(&h_cursor, today_date);
-            let mins = self.day_minutes(&h_cursor, today_date);
-            if breaks >= goal_breaks {
-                health_streak += 1;
-            } else if Self::is_goal_met_with_tolerance(mins, goal_mins) {
-                // Work goal shields posture streak from breaking.
-            } else {
-                break;
-            }
-            h_cursor = prev_iso_date(&h_cursor);
-        }
+        let (health_streak, ..) = self.compute_streak_with_freeze(today_date, |d| {
+            let breaks = self.day_health_breaks(d, today_date);
+            let mins = self.day_minutes(d, today_date);
+            (
+                breaks >= goal_breaks,
+                Self::is_goal_met_with_tolerance(mins, goal_mins),
+            )
+        });
         if !self.health_history.is_empty() || !self.history.is_empty() {
             self.health_streak_days = health_streak;
         }
@@ -469,6 +530,46 @@ mod tests {
         stats.history.insert("2026-11-12".into(), 240);
         stats.recalculate_streaks("2026-11-12", 240);
         assert_eq!(stats.streak_days, 3);
+    }
+
+    #[test]
+    fn auto_streak_freeze_preserves_earned_streak_without_loosening_goal() {
+        // Strict daily goal remains enforced (233m < 4.0h target)
+        assert!(!DailyStats::is_goal_met_with_tolerance(233, 240));
+        assert!(DailyStats::is_goal_met_with_tolerance(237, 240));
+
+        // Fewer than 14 unbroken days: no freeze earned yet -> missed day resets streak
+        let mut short_stats = DailyStats::default();
+        let mut d = "2026-11-01".to_string();
+        for _ in 0..5 {
+            short_stats.history.insert(d.clone(), 240);
+            d = next_iso_date(&d);
+        }
+        short_stats.history.insert(d.clone(), 233); // missed
+        let today_short = next_iso_date(&d);
+        short_stats.recalculate_streaks(&today_short, 240);
+        assert_eq!(short_stats.streak_days, 0);
+
+        // 14+ unbroken days: earns 1 Auto Streak Freeze -> missed day preserves streak
+        let mut long_stats = DailyStats::default();
+        let mut d = "2026-11-01".to_string();
+        for _ in 0..14 {
+            long_stats.history.insert(d.clone(), 240);
+            d = next_iso_date(&d);
+        }
+        long_stats.history.insert(d.clone(), 233); // missed due to outage
+        let today_long = next_iso_date(&d);
+        long_stats.recalculate_streaks(&today_long, 240);
+        assert_eq!(long_stats.streak_days, 14);
+        assert!(long_stats.focus_freeze_used_yesterday);
+        assert!(!long_stats.focus_freeze_ready);
+        assert_eq!(long_stats.focus_freeze_progress, 0);
+
+        // Second consecutive missed day without re-earning freeze -> breaks streak
+        long_stats.history.insert(today_long.clone(), 120);
+        let next_day = next_iso_date(&today_long);
+        long_stats.recalculate_streaks(&next_day, 240);
+        assert_eq!(long_stats.streak_days, 0);
     }
 
     #[test]

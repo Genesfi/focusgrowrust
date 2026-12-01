@@ -3276,14 +3276,23 @@ fn draw_daily_progress_card(
         draw_text_nowrap(dc, dwrite, "Streak", RectF { x: right_x, y: cy - 28.0, w: col_w, h: 18.0 }, 11.5, DWRITE_FONT_WEIGHT_NORMAL, rgba(161, 161, 170, 0.9), DWRITE_TEXT_ALIGNMENT_CENTER)?;
     }
     draw_text_nowrap(dc, dwrite, &view.streak_days.to_string(), RectF { x: right_x, y: cy - 8.0, w: col_w, h: 32.0 }, 24.0, DWRITE_FONT_WEIGHT_BOLD, rgba(245, 245, 248, 0.96), DWRITE_TEXT_ALIGNMENT_CENTER)?;
+    let (streak_sub, streak_sub_size, streak_sub_col) = if is_shielded {
+        ("days (shielded)", 10.5, rgba(52, 211, 153, 0.92))
+    } else if view.stats.focus_freeze_used_yesterday {
+        ("days (frozen)", 10.5, rgba(56, 189, 248, 0.94))
+    } else if view.stats.focus_freeze_ready {
+        ("days (1 freeze)", 10.2, rgba(125, 211, 252, 0.92))
+    } else {
+        ("days", 11.5, rgba(161, 161, 170, 0.85))
+    };
     draw_text_nowrap(
         dc,
         dwrite,
-        if is_shielded { "days (shielded)" } else { "days" },
+        streak_sub,
         RectF { x: right_x, y: cy + 24.0, w: col_w, h: 16.0 },
-        if is_shielded { 10.5 } else { 11.5 },
+        streak_sub_size,
         DWRITE_FONT_WEIGHT_NORMAL,
-        if is_shielded { rgba(52, 211, 153, 0.92) } else { rgba(161, 161, 170, 0.85) },
+        streak_sub_col,
         DWRITE_TEXT_ALIGNMENT_CENTER,
     )?;
 
@@ -6802,7 +6811,19 @@ fn draw_stats_modal(
         (
             "FOCUS STREAK",
             format!("{} Days", view.streak_days),
-            if view.stats.is_shielded_today() { "Shielded via Posture".to_string() } else { "Productive work".to_string() },
+            if view.stats.is_shielded_today() {
+                "Shielded via Posture".to_string()
+            } else if view.stats.focus_freeze_used_yesterday {
+                "Protected by Freeze".to_string()
+            } else if view.stats.focus_freeze_ready {
+                "Freeze ready (1/1)".to_string()
+            } else {
+                format!(
+                    "Freeze {}/{} days",
+                    view.stats.focus_freeze_progress,
+                    focusgrow_core::DailyStats::STREAK_FREEZE_EARN_DAYS
+                )
+            },
             rgba(244, 244, 250, 0.98),
         ),
         (
