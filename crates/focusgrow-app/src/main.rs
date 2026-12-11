@@ -92,9 +92,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_MINIMIZE, SW_RESTORE, SW_SHOW, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE,
     WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_EXITSIZEMOVE,
     WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
-    WM_PAINT, WM_QUERYENDSESSION, WM_SETICON, WM_SIZE, WM_SYSCOMMAND, WM_TIMER,
-    WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WM_PAINT, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETICON, WM_SIZE, WM_SYSCOMMAND,
+    WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
 };
 use smtc::SystemMediaBridge;
 use ytmpx::{send_media_key_fallback, MediaCommand, PlaybackState, TrackInfo, YtmpxBridge, YtmpxUpdate, WM_YTMPX_EVENT};
@@ -1289,17 +1289,15 @@ impl AppState {
         if self.next_prayer_label != prev_label {
             changed = true;
         }
-        if self.prayer_break_remaining > 0 {
-            self.prayer_break_remaining = self.prayer_break_remaining.saturating_sub(1);
-            if self.prayer_break_remaining == 0 {
-                self.on_prayer_break_ended();
-            }
-            changed = true;
-        }
         if self.guard_tab == GuardTab::PrayerTimes && !self.config.pip_mode {
             changed = true;
         }
+        let prev_prayer_rem = self.prayer_break_remaining;
         self.sync_overlays();
+        self.sync_sec_timer();
+        if self.prayer_break_remaining != prev_prayer_rem {
+            changed = true;
+        }
         if !self.timer.is_running() {
             self.sync_bridge_snapshot();
         }
@@ -1587,7 +1585,7 @@ impl AppState {
             }
         }
 
-        let sec_step = if self.timer.is_running() {
+        let sec_step = if self.timer.is_running() && self.prayer_break_remaining == 0 {
             if res.changed || res.phase_completed.is_some() {
                 self.last_guard_tick = now;
                 true
@@ -1748,10 +1746,6 @@ impl AppState {
             }
 
             if self.prayer_break_remaining > 0 {
-                self.prayer_break_remaining = self.prayer_break_remaining.saturating_sub(1);
-                if self.prayer_break_remaining == 0 {
-                    self.on_prayer_break_ended();
-                }
                 redraw = true;
             }
             if self.guard_tab == GuardTab::PrayerTimes && !self.config.pip_mode {
@@ -5853,6 +5847,23 @@ unsafe extern "system" fn wnd_proc(
                 }
             }
             LRESULT(0)
+        }
+        WM_POWERBROADCAST => {
+            if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize
+                || wparam.0 == PBT_APMRESUMESUSPEND as usize
+            {
+                let now = Instant::now();
+                state.timer.refresh_tick_anchor(now);
+                state.last_guard_tick = now;
+                state.last_vinyl_tick = now;
+                state.refresh_prayer_schedule();
+                state.sync_overlays();
+                state.sync_sec_timer();
+                state.sync_vinyl_timer();
+                state.sync_bridge_snapshot();
+                state.request_redraw();
+            }
+            LRESULT(1)
         }
         WM_QUERYENDSESSION => LRESULT(1),
         WM_ENDSESSION => {
