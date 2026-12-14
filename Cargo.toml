@@ -15,6 +15,7 @@ authors = ["FocusGrow"]
 [workspace.dependencies]
 anyhow = "1.0.104"
 base64 = "0.22.1"
+cosmic-text = "0.12"
 cpal = "0.15"
 directories = "6.0"
 image = { version = "0.25", default-features = false, features = ["gif", "png", "jpeg", "webp"] }

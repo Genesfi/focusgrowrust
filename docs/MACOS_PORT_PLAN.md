@@ -105,9 +105,9 @@ flowchart TD
 - [x] **2.3**: Conditionally compile `wasapi` di Windows (`#[cfg(windows)]`) dan `cpal_output` sebagai backend default di macOS/Linux (`#[cfg(not(windows))]`).
 
 ### 📌 Fase 3: Abstraksi UI Canvas & Backend Rendering
-- [ ] **3.1**: Definisikan interface rendering 2D generic (`CanvasBackend`).
-- [ ] **3.2**: Implementasikan software/GPU canvas (`tiny-skia` + `softbuffer` atau `wgpu`).
-- [ ] **3.3**: Adaptasikan fungsi `render_ui` di `ui.rs` agar menggambar ke `CanvasBackend` ketimbang langsung ke `ID2D1DeviceContext`.
+- [x] **3.1**: Definisikan interface rendering 2D generic (`CanvasBackend` di `crates/focusgrow-gfx/src/canvas.rs`).
+- [x] **3.2**: Implementasikan backend cross-platform (`SkiaCanvas` dengan `tiny-skia` + `cosmic-text`) dan backend Windows (`D2DCanvas`).
+- [ ] **3.3**: Adaptasikan fungsi `render_ui` dan modul `ui/` agar menggambar ke `CanvasBackend` ketimbang langsung ke `ID2D1DeviceContext`.
 
 ### 📌 Fase 4: Windowing & Event Loop
 - [ ] **4.1**: Tambahkan `winit` / `tao` ke `focusgrow-app`.

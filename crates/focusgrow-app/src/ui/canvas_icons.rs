@@ -1,0 +1,427 @@
+use anyhow::Result;
+use focusgrow_gfx::{CanvasBackend, Color, PathSegment, Point, Rect, StrokeStyle};
+
+use super::canvas_primitives::draw_rounded_card;
+use super::icons::VectorIcon;
+use super::types::RectF;
+
+pub(super) fn draw_vector_icon(
+    c: &mut dyn CanvasBackend,
+    rect: RectF,
+    icon: VectorIcon,
+    color: Color,
+) -> Result<()> {
+    let cx = rect.x + rect.w * 0.5;
+    let cy = rect.y + rect.h * 0.5;
+    let s = rect.w.min(rect.h);
+    let r = (s * 0.255).max(2.6);
+
+    match icon {
+        VectorIcon::Minimize => {
+            c.draw_line(
+                Point::new(cx - r, cy),
+                Point::new(cx + r, cy),
+                color,
+                StrokeStyle::round(1.55),
+            )?;
+        }
+        VectorIcon::Maximize => {
+            c.stroke_rounded_rect(
+                Rect::new(cx - r, cy - r, r * 2.0, r * 2.0),
+                1.6,
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
+        VectorIcon::Close | VectorIcon::CloseSoft => {
+            let d = (r * 0.86).max(3.0);
+            c.draw_line(
+                Point::new(cx - d, cy - d),
+                Point::new(cx + d, cy + d),
+                color,
+                StrokeStyle::round(1.5),
+            )?;
+            c.draw_line(
+                Point::new(cx + d, cy - d),
+                Point::new(cx - d, cy + d),
+                color,
+                StrokeStyle::round(1.5),
+            )?;
+        }
+        VectorIcon::Target => {
+            let r1 = (r * 1.0).max(4.4);
+            let r2 = (r * 0.56).max(2.4);
+            let r3 = (r * 0.22).max(1.1);
+            c.stroke_circle(Point::new(cx, cy), r1, color, StrokeStyle::round(1.35))?;
+            c.stroke_circle(Point::new(cx, cy), r2, color, StrokeStyle::round(1.2))?;
+            c.fill_circle(Point::new(cx, cy), r3, color)?;
+        }
+        VectorIcon::ChevronUp => {
+            let dx = (r * 0.88).max(3.0);
+            let dy = (r * 0.44).max(1.8);
+            c.stroke_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx - dx, cy + dy)),
+                    PathSegment::LineTo(Point::new(cx, cy - dy)),
+                    PathSegment::LineTo(Point::new(cx + dx, cy + dy)),
+                ],
+                color,
+                StrokeStyle::round(1.6),
+            )?;
+        }
+        VectorIcon::ChevronDown => {
+            let dx = (r * 0.88).max(3.0);
+            let dy = (r * 0.44).max(1.8);
+            c.stroke_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx - dx, cy - dy)),
+                    PathSegment::LineTo(Point::new(cx, cy + dy)),
+                    PathSegment::LineTo(Point::new(cx + dx, cy - dy)),
+                ],
+                color,
+                StrokeStyle::round(1.6),
+            )?;
+        }
+        VectorIcon::PlayTri => {
+            let h_r = (s * 0.20).clamp(3.2, 7.2);
+            c.fill_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx - h_r * 0.52, cy - h_r)),
+                    PathSegment::LineTo(Point::new(cx + h_r * 1.05, cy)),
+                    PathSegment::LineTo(Point::new(cx - h_r * 0.52, cy + h_r)),
+                    PathSegment::Close,
+                ],
+                color,
+            )?;
+        }
+        VectorIcon::PauseBars => {
+            let bw = (s * 0.08).clamp(1.8, 3.0);
+            let bh = (s * 0.36).clamp(6.8, 13.0);
+            let gap = (s * 0.09).clamp(1.8, 3.2);
+            c.fill_rounded_rect(
+                Rect::new(cx - gap * 0.5 - bw, cy - bh * 0.5, bw, bh),
+                0.8,
+                color,
+            )?;
+            c.fill_rounded_rect(
+                Rect::new(cx + gap * 0.5, cy - bh * 0.5, bw, bh),
+                0.8,
+                color,
+            )?;
+        }
+        VectorIcon::StopSquare => {
+            let side = (s * 0.34).clamp(6.2, 11.5);
+            c.fill_rounded_rect(
+                Rect::new(cx - side * 0.5, cy - side * 0.5, side, side),
+                1.2,
+                color,
+            )?;
+        }
+        VectorIcon::Ban => {
+            let rad = (r * 0.92).max(4.0);
+            c.stroke_circle(Point::new(cx, cy), rad, color, StrokeStyle::round(1.35))?;
+            let d = rad * 0.68;
+            c.draw_line(
+                Point::new(cx - d, cy - d),
+                Point::new(cx + d, cy + d),
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
+        VectorIcon::Clock => {
+            let rad = (r * 0.96).max(4.2);
+            c.stroke_circle(Point::new(cx, cy), rad, color, StrokeStyle::round(1.35))?;
+            c.draw_line(
+                Point::new(cx, cy),
+                Point::new(cx, cy - rad * 0.55),
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+            c.draw_line(
+                Point::new(cx, cy),
+                Point::new(cx + rad * 0.48, cy + rad * 0.15),
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+        }
+        VectorIcon::Search => {
+            let rad = (r * 0.72).max(3.2);
+            let gcx = cx - r * 0.18;
+            let gcy = cy - r * 0.18;
+            c.stroke_circle(Point::new(gcx, gcy), rad, color, StrokeStyle::round(1.35))?;
+            c.draw_line(
+                Point::new(gcx + rad * 0.72, gcy + rad * 0.72),
+                Point::new(cx + r * 0.96, cy + r * 0.96),
+                color,
+                StrokeStyle::round(1.5),
+            )?;
+        }
+        VectorIcon::Headphones => {
+            let arch_r = (r * 0.95).max(4.2);
+            let arch_cy = cy + r * 0.14;
+            c.draw_arc(
+                Point::new(cx, arch_cy),
+                arch_r,
+                -90.0,
+                180.0,
+                color,
+                StrokeStyle::round(1.45),
+            )?;
+            let cup_w = (r * 0.44).max(2.0);
+            let cup_h = (r * 0.76).max(3.2);
+            c.fill_rounded_rect(
+                Rect::new(cx - arch_r - cup_w * 0.25, arch_cy - cup_h * 0.15, cup_w, cup_h),
+                1.4,
+                color,
+            )?;
+            c.fill_rounded_rect(
+                Rect::new(cx + arch_r - cup_w * 0.75, arch_cy - cup_h * 0.15, cup_w, cup_h),
+                1.4,
+                color,
+            )?;
+        }
+        VectorIcon::Keyboard => {
+            c.stroke_rounded_rect(
+                Rect::new(cx - r * 1.25, cy - r * 0.78, r * 2.5, r * 1.56),
+                2.0,
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+            for kx in [-0.72f32, -0.24, 0.24, 0.72] {
+                c.fill_circle(Point::new(cx + r * kx, cy - r * 0.26), 0.75, color)?;
+            }
+            c.draw_line(
+                Point::new(cx - r * 0.65, cy + r * 0.34),
+                Point::new(cx + r * 0.65, cy + r * 0.34),
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+        }
+        VectorIcon::Flame => {
+            let sx = r * 0.85;
+            let sy = r * 1.08;
+            c.stroke_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx, cy - sy)),
+                    PathSegment::CubicTo {
+                        c1: Point::new(cx + sx * 1.15, cy - sy * 0.25),
+                        c2: Point::new(cx + sx * 1.1, cy + sy * 0.85),
+                        to: Point::new(cx, cy + sy * 0.96),
+                    },
+                    PathSegment::CubicTo {
+                        c1: Point::new(cx - sx * 1.1, cy + sy * 0.85),
+                        c2: Point::new(cx - sx * 1.05, cy - sy * 0.2),
+                        to: Point::new(cx, cy - sy),
+                    },
+                ],
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
+        VectorIcon::Cricket => {
+            c.stroke_circle(Point::new(cx, cy + r * 0.12), r * 0.52, color, StrokeStyle::round(1.3))?;
+            c.draw_line(
+                Point::new(cx - r * 0.18, cy - r * 0.52),
+                Point::new(cx - r * 0.52, cy - r * 0.96),
+                color,
+                StrokeStyle::round(1.15),
+            )?;
+            c.draw_line(
+                Point::new(cx + r * 0.18, cy - r * 0.52),
+                Point::new(cx + r * 0.52, cy - r * 0.96),
+                color,
+                StrokeStyle::round(1.15),
+            )?;
+        }
+        VectorIcon::CloudRain => {
+            let cw = r * 1.9;
+            let ch = r * 0.88;
+            c.stroke_rounded_rect(
+                Rect::new(cx - cw * 0.5, cy - r * 0.74, cw, ch),
+                ch * 0.48,
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+            for dx in [-0.45f32, 0.0, 0.45] {
+                c.draw_line(
+                    Point::new(cx + r * dx, cy + r * 0.36),
+                    Point::new(cx + r * (dx - 0.14), cy + r * 0.88),
+                    color,
+                    StrokeStyle::round(1.3),
+                )?;
+            }
+        }
+        VectorIcon::CloudLightning => {
+            let cw = r * 1.9;
+            let ch = r * 0.84;
+            c.stroke_rounded_rect(
+                Rect::new(cx - cw * 0.5, cy - r * 0.74, cw, ch),
+                ch * 0.48,
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+            c.stroke_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx + r * 0.14, cy + r * 0.08)),
+                    PathSegment::LineTo(Point::new(cx - r * 0.18, cy + r * 0.52)),
+                    PathSegment::LineTo(Point::new(cx + r * 0.16, cy + r * 0.52)),
+                    PathSegment::LineTo(Point::new(cx - r * 0.14, cy + r * 1.02)),
+                ],
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
+        VectorIcon::Wind => {
+            for (dy, end_x) in [(-0.46f32, 0.85f32), (0.0, 1.05), (0.46, 0.65)] {
+                let py = cy + r * dy;
+                c.draw_line(
+                    Point::new(cx - r * 1.0, py),
+                    Point::new(cx + r * end_x, py),
+                    color,
+                    StrokeStyle::round(1.35),
+                )?;
+            }
+        }
+        VectorIcon::Waves => {
+            for row_y in [-0.36f32, 0.28] {
+                let py = cy + r * row_y;
+                let sx = r * 0.96;
+                c.stroke_path(
+                    &[
+                        PathSegment::MoveTo(Point::new(cx - sx, py)),
+                        PathSegment::CubicTo {
+                            c1: Point::new(cx - sx * 0.35, py - r * 0.38),
+                            c2: Point::new(cx + sx * 0.35, py + r * 0.38),
+                            to: Point::new(cx + sx, py),
+                        },
+                    ],
+                    color,
+                    StrokeStyle::round(1.35),
+                )?;
+            }
+        }
+        VectorIcon::PulseWave => {
+            c.stroke_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx - r * 1.08, cy + r * 0.1)),
+                    PathSegment::LineTo(Point::new(cx - r * 0.45, cy + r * 0.1)),
+                    PathSegment::LineTo(Point::new(cx - r * 0.15, cy - r * 0.72)),
+                    PathSegment::LineTo(Point::new(cx + r * 0.20, cy + r * 0.72)),
+                    PathSegment::LineTo(Point::new(cx + r * 0.48, cy - r * 0.05)),
+                    PathSegment::LineTo(Point::new(cx + r * 1.08, cy - r * 0.05)),
+                ],
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
+        VectorIcon::Moon => {
+            let rm = (r * 0.92).max(4.0);
+            c.stroke_path(
+                &[
+                    PathSegment::MoveTo(Point::new(cx + rm * 0.25, cy - rm * 0.92)),
+                    PathSegment::CubicTo {
+                        c1: Point::new(cx - rm * 1.1, cy - rm * 0.75),
+                        c2: Point::new(cx - rm * 1.0, cy + rm * 0.95),
+                        to: Point::new(cx + rm * 0.55, cy + rm * 0.85),
+                    },
+                    PathSegment::CubicTo {
+                        c1: Point::new(cx - rm * 0.25, cy + rm * 0.55),
+                        c2: Point::new(cx - rm * 0.3, cy - rm * 0.45),
+                        to: Point::new(cx + rm * 0.25, cy - rm * 0.92),
+                    },
+                ],
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
+        VectorIcon::Bell => {
+            let rad = (r * 0.75).max(3.2);
+            c.draw_arc(Point::new(cx, cy), rad, -90.0, 180.0, color, StrokeStyle::round(1.35))?;
+            c.draw_line(
+                Point::new(cx - rad * 1.15, cy + rad * 0.55),
+                Point::new(cx + rad * 1.15, cy + rad * 0.55),
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+            c.fill_circle(Point::new(cx, cy + rad * 0.92), 1.3, color)?;
+        }
+        VectorIcon::Person => {
+            let rad = (r * 1.05).max(4.6);
+            c.stroke_circle(
+                Point::new(cx, cy - rad * 0.44),
+                rad * 0.44,
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+            c.draw_arc(
+                Point::new(cx, cy + rad * 0.85),
+                rad * 0.85,
+                -70.0,
+                140.0,
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+        }
+        _ => {
+            c.stroke_circle(Point::new(cx, cy), r * 0.85, color, StrokeStyle::round(1.3))?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn draw_icon_badge(
+    c: &mut dyn CanvasBackend,
+    rect: RectF,
+    radius: f32,
+    icon: VectorIcon,
+    tint_hex: &str,
+) -> Result<()> {
+    draw_rounded_card(
+        c,
+        rect,
+        radius,
+        Color::from_hex(tint_hex, 0.14),
+        Color::from_hex(tint_hex, 0.36),
+        1.0,
+    )?;
+    let pad = (rect.w.min(rect.h) * 0.16).max(3.0);
+    let inner = RectF {
+        x: rect.x + pad,
+        y: rect.y + pad,
+        w: (rect.w - pad * 2.0).max(8.0),
+        h: (rect.h - pad * 2.0).max(8.0),
+    };
+    draw_vector_icon(c, inner, icon, Color::from_hex(tint_hex, 0.96))
+}
+
+pub(super) fn draw_vector_pill(
+    c: &mut dyn CanvasBackend,
+    rect_opt: Option<RectF>,
+    icon: VectorIcon,
+    hovered: bool,
+    active: bool,
+    accent: &str,
+) -> Result<()> {
+    let Some(rect) = rect_opt else {
+        return Ok(());
+    };
+    let fill = if active {
+        Color::from_hex(accent, 0.24)
+    } else if hovered {
+        Color::rgba(62, 62, 72, 0.92)
+    } else {
+        Color::rgba(44, 44, 52, 0.80)
+    };
+    let border = if active {
+        Color::from_hex(accent, 0.65)
+    } else {
+        Color::rgba(255, 255, 255, 0.09)
+    };
+    let fg = if active {
+        Color::from_hex(accent, 0.98)
+    } else {
+        Color::rgba(240, 240, 248, 0.94)
+    };
+    draw_rounded_card(c, rect, 7.0, fill, border, 1.0)?;
+    draw_vector_icon(c, rect, icon, fg)
+}

@@ -1,4 +1,8 @@
 mod ambient_mixer;
+#[allow(dead_code)]
+mod canvas_icons;
+#[allow(dead_code)]
+mod canvas_primitives;
 mod dashboard;
 mod guard_panel;
 mod icons;

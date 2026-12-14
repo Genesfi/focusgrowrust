@@ -1,20 +1,26 @@
 use crate::canvas::{
-    CanvasBackend, Color, FontWeight, PathSegment, Point, Rect, StrokeStyle, TextStyle,
+    CanvasBackend, Color, FontWeight, PathSegment, Point, Rect, StrokeStyle, TextAlign, TextStyle,
 };
 use crate::DecodedFrame;
 use anyhow::{anyhow, Result};
+use cosmic_text::{
+    Align, Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap,
+};
+use std::cell::RefCell;
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Stroke,
     StrokeDash, Transform,
 };
 
-/// Cross-platform software 2D canvas powered by `tiny-skia`.
+/// Cross-platform software 2D canvas powered by `tiny-skia` + `cosmic-text`.
 /// Renders into a premultiplied RGBA8 framebuffer suitable for `softbuffer`, `wgpu`, Metal, or PNG export.
 pub struct SkiaCanvas {
     pixmap: Pixmap,
     scale: f32,
     clip_stack: Vec<Rect>,
     clip_mask: Option<Mask>,
+    font_system: RefCell<FontSystem>,
+    swash_cache: RefCell<SwashCache>,
 }
 
 impl SkiaCanvas {
@@ -29,6 +35,8 @@ impl SkiaCanvas {
             scale,
             clip_stack: Vec::new(),
             clip_mask: None,
+            font_system: RefCell::new(FontSystem::new()),
+            swash_cache: RefCell::new(SwashCache::new()),
         })
     }
 
@@ -55,10 +63,9 @@ impl SkiaCanvas {
         self.pixmap.data()
     }
 
-    fn rebuild_clip_mask(&mut self) {
+    fn effective_clip_bounds(&self) -> Option<Rect> {
         if self.clip_stack.is_empty() {
-            self.clip_mask = None;
-            return;
+            return None;
         }
         let mut combined = self.clip_stack[0];
         for r in &self.clip_stack[1..] {
@@ -68,6 +75,14 @@ impl SkiaCanvas {
             let y1 = (combined.y + combined.h).min(r.y + r.h);
             combined = Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
         }
+        Some(combined)
+    }
+
+    fn rebuild_clip_mask(&mut self) {
+        let Some(combined) = self.effective_clip_bounds() else {
+            self.clip_mask = None;
+            return;
+        };
         if let Some(mut mask) = Mask::new(self.pixmap.width(), self.pixmap.height()) {
             if let Some(sk_rect) = tiny_skia::Rect::from_xywh(
                 combined.x * self.scale,
@@ -123,7 +138,6 @@ impl SkiaCanvas {
         if r <= 0.1 {
             return tiny_skia::Rect::from_xywh(x, y, w, h).map(PathBuilder::from_rect);
         }
-        // Cubic Bezier approximation of quarter-circle corner: k = 0.55228475
         let k = r * 0.552_284_8;
         let mut pb = PathBuilder::new();
         pb.move_to(x + r, y);
@@ -160,6 +174,55 @@ impl SkiaCanvas {
             }
         }
         pb.finish()
+    }
+
+    fn to_cosmic_weight(weight: FontWeight) -> Weight {
+        match weight {
+            FontWeight::Normal => Weight::NORMAL,
+            FontWeight::Medium => Weight::MEDIUM,
+            FontWeight::SemiBold => Weight::SEMIBOLD,
+            FontWeight::Bold => Weight::BOLD,
+        }
+    }
+
+    fn to_cosmic_align(align: TextAlign) -> Align {
+        match align {
+            TextAlign::Leading => Align::Left,
+            TextAlign::Center => Align::Center,
+            TextAlign::Trailing => Align::Right,
+        }
+    }
+
+    #[inline]
+    fn blend_pixel_premul(&mut self, px: i32, py: i32, r: u8, g: u8, b: u8, a: u8) {
+        if a == 0 || px < 0 || py < 0 {
+            return;
+        }
+        let ux = px as u32;
+        let uy = py as u32;
+        let w = self.pixmap.width();
+        let h = self.pixmap.height();
+        if ux >= w || uy >= h {
+            return;
+        }
+        let idx = ((uy * w + ux) * 4) as usize;
+        let data = self.pixmap.data_mut();
+        let sa = a as u32;
+        if sa == 255 {
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+            return;
+        }
+        let sr = (r as u32 * sa + 127) / 255;
+        let sg = (g as u32 * sa + 127) / 255;
+        let sb = (b as u32 * sa + 127) / 255;
+        let inv_a = 255 - sa;
+        data[idx] = (sr + (data[idx] as u32 * inv_a + 127) / 255).min(255) as u8;
+        data[idx + 1] = (sg + (data[idx + 1] as u32 * inv_a + 127) / 255).min(255) as u8;
+        data[idx + 2] = (sb + (data[idx + 2] as u32 * inv_a + 127) / 255).min(255) as u8;
+        data[idx + 3] = (sa + (data[idx + 3] as u32 * inv_a + 127) / 255).min(255) as u8;
     }
 }
 
@@ -378,19 +441,130 @@ impl CanvasBackend for SkiaCanvas {
         Ok(())
     }
 
-    fn draw_text(&mut self, _text: &str, _rect: Rect, _style: TextStyle, _color: Color) -> Result<()> {
-        // Text rasterization will be wired to `cosmic-text` in the next step.
+    fn draw_text(&mut self, text: &str, rect: Rect, style: TextStyle, color: Color) -> Result<()> {
+        if text.is_empty() || color.a <= 0.0 || rect.w <= 1.0 || rect.h <= 1.0 {
+            return Ok(());
+        }
+        let font_px = (style.size * self.scale).max(1.0);
+        let line_h_px = (font_px * 1.24).max(font_px + 1.0);
+        let rect_x_px = rect.x * self.scale;
+        let rect_y_px = rect.y * self.scale;
+        let rect_w_px = rect.w * self.scale;
+        let rect_h_px = rect.h * self.scale;
+
+        let clip_rect = if let Some(c) = self.effective_clip_bounds() {
+            let x0 = rect.x.max(c.x);
+            let y0 = rect.y.max(c.y);
+            let x1 = (rect.x + rect.w).min(c.x + c.w);
+            let y1 = (rect.y + rect.h).min(c.y + c.h);
+            if x1 <= x0 || y1 <= y0 {
+                return Ok(());
+            }
+            (
+                (x0 * self.scale).floor() as i32,
+                (y0 * self.scale).floor() as i32,
+                (x1 * self.scale).ceil() as i32,
+                (y1 * self.scale).ceil() as i32,
+            )
+        } else {
+            (
+                rect_x_px.floor() as i32,
+                rect_y_px.floor() as i32,
+                (rect_x_px + rect_w_px).ceil() as i32,
+                (rect_y_px + rect_h_px).ceil() as i32,
+            )
+        };
+
+        let mut font_sys = self.font_system.borrow_mut();
+        let mut swash = self.swash_cache.borrow_mut();
+
+        let mut buffer = Buffer::new(&mut font_sys, Metrics::new(font_px, line_h_px));
+        buffer.set_wrap(
+            &mut font_sys,
+            if style.wrap { Wrap::WordOrGlyph } else { Wrap::None },
+        );
+        buffer.set_size(&mut font_sys, Some(rect_w_px), Some(rect_h_px));
+        let attrs = Attrs::new()
+            .family(Family::SansSerif)
+            .weight(Self::to_cosmic_weight(style.weight));
+        buffer.set_rich_text(
+            &mut font_sys,
+            [(text, attrs)],
+            attrs,
+            Shaping::Advanced,
+        );
+        for line in &mut buffer.lines {
+            line.set_align(Some(Self::to_cosmic_align(style.align)));
+        }
+        buffer.shape_until_scroll(&mut font_sys, false);
+
+        let run_count = buffer.layout_runs().count().max(1);
+        let content_h_px = (run_count as f32) * line_h_px;
+        let y_offset_px = rect_y_px + ((rect_h_px - content_h_px) * 0.5).max(0.0);
+
+        let fg_r = (color.r.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let fg_g = (color.g.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let fg_b = (color.b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let fg_a = color.a.clamp(0.0, 1.0);
+
+        let mut pixels_to_draw: Vec<(i32, i32, u8, u8, u8, u8)> = Vec::new();
+        let c_color = cosmic_text::Color::rgba(fg_r, fg_g, fg_b, (fg_a * 255.0).round() as u8);
+        buffer.draw(
+            &mut font_sys,
+            &mut swash,
+            c_color,
+            |x, y, _w, _h, pix_color| {
+                let px = rect_x_px.round() as i32 + x;
+                let py = y_offset_px.round() as i32 + y;
+                if px >= clip_rect.0
+                    && px < clip_rect.2
+                    && py >= clip_rect.1
+                    && py < clip_rect.3
+                    && pix_color.a() > 0
+                {
+                    pixels_to_draw.push((
+                        px,
+                        py,
+                        pix_color.r(),
+                        pix_color.g(),
+                        pix_color.b(),
+                        pix_color.a(),
+                    ));
+                }
+            },
+        );
+        drop(swash);
+        drop(font_sys);
+
+        for (px, py, r, g, b, a) in pixels_to_draw {
+            self.blend_pixel_premul(px, py, r, g, b, a);
+        }
         Ok(())
     }
 
     fn measure_text(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
-        let factor = match weight {
-            FontWeight::Bold => 0.56,
-            FontWeight::SemiBold => 0.54,
-            FontWeight::Medium => 0.52,
-            FontWeight::Normal => 0.50,
-        };
-        text.chars().count() as f32 * size * factor
+        if text.is_empty() || size <= 0.0 {
+            return 0.0;
+        }
+        let mut font_sys = self.font_system.borrow_mut();
+        let mut buffer = Buffer::new(&mut font_sys, Metrics::new(size, size * 1.24));
+        buffer.set_wrap(&mut font_sys, Wrap::None);
+        buffer.set_size(&mut font_sys, Some(4096.0), Some(size * 2.0));
+        let attrs = Attrs::new()
+            .family(Family::SansSerif)
+            .weight(Self::to_cosmic_weight(weight));
+        buffer.set_text(&mut font_sys, text, attrs, Shaping::Advanced);
+        buffer.shape_until_scroll(&mut font_sys, false);
+
+        let max_w = buffer
+            .layout_runs()
+            .map(|r| r.line_w)
+            .fold(0.0f32, f32::max);
+        if max_w > 0.0 {
+            max_w
+        } else {
+            text.chars().count() as f32 * size * 0.52
+        }
     }
 
     fn push_clip_rect(&mut self, rect: Rect) {
@@ -472,7 +646,11 @@ mod tests {
         assert_eq!(canvas.pixel_size(), (400, 240));
         canvas.clear(Color::rgba(18, 18, 22, 1.0));
         canvas
-            .fill_rounded_rect(Rect::new(10.0, 10.0, 180.0, 100.0), 12.0, Color::from_hex("#60CDFF", 0.9))
+            .fill_rounded_rect(
+                Rect::new(10.0, 10.0, 180.0, 100.0),
+                12.0,
+                Color::from_hex("#60CDFF", 0.9),
+            )
             .unwrap();
         canvas
             .draw_arc(
@@ -485,5 +663,25 @@ mod tests {
             )
             .unwrap();
         assert!(canvas.as_rgba_bytes().iter().any(|&b| b > 20));
+    }
+
+    #[test]
+    fn skia_canvas_measures_and_renders_text() {
+        let mut canvas = SkiaCanvas::new(240.0, 60.0, 1.0).unwrap();
+        canvas.clear(Color::BLACK);
+        let w_short = canvas.measure_text("25:00", 18.0, FontWeight::Bold);
+        let w_long = canvas.measure_text("25:00 Focus Session", 18.0, FontWeight::Bold);
+        assert!(w_short > 0.0);
+        assert!(w_long > w_short);
+
+        canvas
+            .draw_text(
+                "FocusGrow",
+                Rect::new(10.0, 10.0, 220.0, 40.0),
+                TextStyle::new(18.0, FontWeight::Bold, TextAlign::Center),
+                Color::WHITE,
+            )
+            .unwrap();
+        assert!(canvas.as_rgba_bytes().iter().any(|&b| b > 10));
     }
 }

@@ -1,6 +1,7 @@
 use anyhow::Result;
 use focusgrow_core::{FocusTimer, SessionPhase};
 use focusgrow_gfx::dcomp::{hex_color, rgba};
+use focusgrow_gfx::D2DCanvas;
 use windows::Win32::Graphics::Direct2D::{
     ID2D1DeviceContext, ID2D1Factory1, D2D1_ELLIPSE, D2D1_INTERPOLATION_MODE_LINEAR,
 };
@@ -100,11 +101,13 @@ pub(super) fn render_dashboard_ui(
         draw_settings_modal(dc, factory, dwrite, card, mr, layout, view, tab)?;
     } else if view.show_ambient_mixer {
         if let Some(mr) = layout.modal_rect {
-            draw_ambient_mixer_modal(dc, factory, dwrite, card, mr, layout, view)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+            draw_ambient_mixer_modal(&mut canvas, card, mr, layout, view)?;
         }
     } else if view.show_goal_modal {
         if let Some(mr) = layout.modal_rect {
-            draw_goal_modal(dc, dwrite, card, mr, layout, view)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+            draw_goal_modal(&mut canvas, card, mr, layout, view)?;
         }
     } else if view.show_share_modal {
         if let Some(mr) = layout.modal_rect {
@@ -116,7 +119,8 @@ pub(super) fn render_dashboard_ui(
         }
     } else if view.show_prayer_modal {
         if let Some(mr) = layout.modal_rect {
-            draw_prayer_modal(dc, dwrite, card, mr, layout, view)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+            draw_prayer_modal(&mut canvas, card, mr, layout, view)?;
         }
     }
 

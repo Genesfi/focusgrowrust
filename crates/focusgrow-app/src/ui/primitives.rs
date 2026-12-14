@@ -370,6 +370,7 @@ pub(super) fn draw_guard_tab_pill_icon(
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_segment_button_icon(
     dc: &ID2D1DeviceContext,
     factory: Option<&ID2D1Factory1>,
