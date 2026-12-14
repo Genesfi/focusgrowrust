@@ -1,0 +1,99 @@
+mod ambient_mixer;
+mod dashboard;
+mod guard_panel;
+mod icons;
+mod layout;
+mod modals;
+mod pip;
+mod primitives;
+mod settings;
+mod share;
+mod stats;
+mod timer_visuals;
+mod types;
+
+#[cfg(test)]
+mod tests;
+
+use anyhow::Result;
+use focusgrow_core::PipStyle;
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+use windows::Win32::Graphics::Direct2D::{ID2D1DeviceContext, ID2D1Factory1};
+use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
+
+pub use guard_panel::build_site_entries;
+pub use layout::{blocked_apps_capacity, compute_layout};
+pub use share::{build_share_report_text, export_share_card_png};
+pub use stats::period_app_breakdown;
+pub use types::{
+    AppFilter, AppSort, CityEntry, ControlId, DayPeriod, GuardTab, LayoutQuery,
+    NumericEditField, RectF, RenderView, RunningAppView, SettingsTab, StatsAppRow, StatsPeriod,
+    UiLayout, ACCENT_PRESETS, CITY_PRESETS, COMMON_SITE_PRESETS, TIMER_THEMES,
+};
+
+use dashboard::render_dashboard_ui;
+use pip::{render_pip_capsule_ui, render_pip_ui};
+
+pub fn render_ui(
+    dc: &ID2D1DeviceContext,
+    factory: &ID2D1Factory1,
+    dwrite: &IDWriteFactory,
+    w: f32,
+    h: f32,
+    view: &RenderView<'_>,
+) -> Result<UiLayout> {
+    let site_rows = if view.config.pip_mode {
+        0
+    } else {
+        build_site_entries(view).len()
+    };
+    let stats_app_rows = if view.show_stats_modal && !view.config.pip_mode {
+        period_app_breakdown(view.stats, view.today_date, view.stats_period)
+            .len()
+            .min(8)
+    } else {
+        0
+    };
+    let layout = compute_layout(&LayoutQuery {
+        w,
+        h,
+        config: view.config,
+        guard_tab: view.guard_tab,
+        visible_app_rows: view.running_apps.len(),
+        site_rows,
+        site_scroll: view.site_scroll,
+        settings_tab: view.settings_tab,
+        settings_scroll: view.settings_scroll,
+        show_ambient_mixer: view.show_ambient_mixer,
+        show_stats_modal: view.show_stats_modal,
+        show_share_modal: view.show_share_modal,
+        show_goal_modal: view.show_goal_modal,
+        show_prayer_modal: view.show_prayer_modal,
+        prayer_city_rows: view.prayer_city_results.len(),
+        stats_app_rows,
+        show_pip_drawer: view.show_pip_gif_drawer,
+        has_track: view.track.is_some(),
+        phase: view.timer.phase(),
+    });
+
+    unsafe {
+        dc.Clear(Some(&D2D1_COLOR_F {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        }));
+    }
+
+    if view.config.pip_mode {
+        if view.config.pip_style == PipStyle::Capsule {
+            render_pip_capsule_ui(dc, factory, dwrite, &layout, view)?;
+        } else {
+            render_pip_ui(dc, factory, dwrite, &layout, view)?;
+        }
+    } else {
+        render_dashboard_ui(dc, factory, dwrite, &layout, view)?;
+    }
+
+    Ok(layout)
+}

@@ -1,5 +1,5 @@
-use crate::synth::{AlertKind, SynthBank, SAMPLE_RATE};
-use focusgrow_core::AmbientConfig;
+use crate::synth::SAMPLE_RATE;
+use crate::SharedAudioState;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,10 +25,6 @@ extern "system" {
         cch_return: u32,
         hwnd_callback: *mut std::ffi::c_void,
     ) -> u32;
-}
-
-pub(crate) struct SharedAudioState {
-    pub synth: SynthBank,
 }
 
 pub(crate) struct WasapiWorker {
@@ -208,22 +204,5 @@ pub fn play_custom_audio_file(path: &Path) {
 
 fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-pub(crate) fn sync_synth(
-    shared: &Arc<Mutex<SharedAudioState>>,
-    cfg: &AmbientConfig,
-    playing: bool,
-    master_muted: bool,
-) {
-    if let Ok(mut guard) = shared.lock() {
-        guard.synth.apply_config(cfg, playing, master_muted);
-    }
-}
-
-pub(crate) fn trigger_synth_alert(shared: &Arc<Mutex<SharedAudioState>>, kind: AlertKind) {
-    if let Ok(mut guard) = shared.lock() {
-        guard.synth.trigger_alert(kind);
-    }
 }
 

@@ -5,7 +5,10 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+cpal.workspace = true
 focusgrow-core = { path = "../focusgrow-core" }
 serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 windows.workspace = true
 

@@ -650,8 +650,14 @@ impl AppConfig {
         }
     }
 
-    /// Resolves the root application data folder under `%LocalAppData%\FocusGrow`.
+    /// Resolves the platform-native application data folder:
+    /// - Windows: `%LocalAppData%\FocusGrow`
+    /// - macOS: `~/Library/Application Support/FocusGrow`
+    /// - Linux: `~/.local/share/FocusGrow`
     pub fn data_dir() -> PathBuf {
+        if let Some(base) = directories::BaseDirs::new() {
+            return base.data_local_dir().join("FocusGrow");
+        }
         if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
             if !local_app_data.trim().is_empty() {
                 return PathBuf::from(local_app_data).join("FocusGrow");

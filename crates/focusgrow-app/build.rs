@@ -8,6 +8,11 @@ fn main() {
     println!("cargo:rerun-if-changed=../../../ui/icon.png");
     println!("cargo:rerun-if-changed=build.rs");
 
+    // Windows .rc/.ico resource embedding only applies to Windows targets.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+
     let Ok(out_dir) = env::var("OUT_DIR") else {
         return;
     };

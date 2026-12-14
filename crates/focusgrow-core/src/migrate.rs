@@ -64,16 +64,13 @@ pub fn find_webview2_leveldb_dirs() -> Vec<PathBuf> {
             }
         }
     }
-    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        let dir = PathBuf::from(local_app_data)
-            .join("FocusGrow")
-            .join("EBWebView")
-            .join("Default")
-            .join("Local Storage")
-            .join("leveldb");
-        if dir.is_dir() && !candidates.contains(&dir) {
-            candidates.push(dir);
-        }
+    let dir = AppConfig::data_dir()
+        .join("EBWebView")
+        .join("Default")
+        .join("Local Storage")
+        .join("leveldb");
+    if dir.is_dir() && !candidates.contains(&dir) {
+        candidates.push(dir);
     }
     candidates
 }

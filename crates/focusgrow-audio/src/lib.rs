@@ -1,4 +1,6 @@
+pub mod cpal_output;
 pub mod synth;
+#[cfg(windows)]
 pub mod wasapi;
 
 use focusgrow_core::AmbientConfig;
@@ -6,8 +8,37 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use synth::SynthBank;
 pub use synth::{AlertKind, AMBIENT_PRESETS, AMBIENT_TRACKS};
+
+#[cfg(windows)]
 pub use wasapi::stop_custom_audio;
-use wasapi::{play_custom_audio_file, sync_synth, trigger_synth_alert, SharedAudioState, WasapiWorker};
+#[cfg(windows)]
+use wasapi::{play_custom_audio_file, WasapiWorker as AudioWorker};
+
+#[cfg(not(windows))]
+pub use cpal_output::stop_custom_audio;
+#[cfg(not(windows))]
+use cpal_output::{play_custom_audio_file, CpalWorker as AudioWorker};
+
+pub(crate) struct SharedAudioState {
+    pub synth: SynthBank,
+}
+
+fn sync_synth(
+    shared: &Arc<Mutex<SharedAudioState>>,
+    cfg: &AmbientConfig,
+    playing: bool,
+    master_muted: bool,
+) {
+    if let Ok(mut guard) = shared.lock() {
+        guard.synth.apply_config(cfg, playing, master_muted);
+    }
+}
+
+fn trigger_synth_alert(shared: &Arc<Mutex<SharedAudioState>>, kind: AlertKind) {
+    if let Ok(mut guard) = shared.lock() {
+        guard.synth.trigger_alert(kind);
+    }
+}
 
 pub const SOUND_STYLES: [&str; 6] = ["default", "chime", "reminder", "alarm", "custom", "none"];
 
@@ -27,10 +58,10 @@ pub fn next_sound_style(current: &str) -> String {
     SOUND_STYLES[(idx + 1) % SOUND_STYLES.len()].to_string()
 }
 
-/// High-level WASAPI Procedural Soundscape & Notification Engine.
+/// High-level Procedural Soundscape & Notification Engine (WASAPI on Windows, CoreAudio/cpal on macOS).
 pub struct AudioEngine {
     shared: Arc<Mutex<SharedAudioState>>,
-    _worker: WasapiWorker,
+    _worker: AudioWorker,
     playing: bool,
     master_muted: bool,
 }
@@ -40,7 +71,7 @@ impl AudioEngine {
         let shared = Arc::new(Mutex::new(SharedAudioState {
             synth: SynthBank::new(initial_cfg),
         }));
-        let worker = WasapiWorker::spawn(Arc::clone(&shared));
+        let worker = AudioWorker::spawn(Arc::clone(&shared));
         Self {
             shared,
             _worker: worker,

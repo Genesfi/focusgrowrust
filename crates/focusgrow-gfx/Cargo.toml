@@ -5,6 +5,10 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+image.workspace = true
+tiny-skia.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 windows.workspace = true
 windows-numerics.workspace = true
 

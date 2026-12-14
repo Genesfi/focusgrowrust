@@ -1,24 +1,30 @@
 use anyhow::{bail, Context, Result};
+use image::codecs::gif::GifDecoder;
+use image::codecs::webp::WebPDecoder;
+use image::{AnimationDecoder, ImageFormat, ImageReader};
+use std::io::Cursor;
 use std::path::Path;
-use windows::core::{Interface, HSTRING};
-use windows::Win32::Foundation::GENERIC_READ;
+
+#[cfg(windows)]
+use windows::core::Interface;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_SIZE_U,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1Bitmap1, ID2D1DeviceContext, D2D1_BITMAP_PROPERTIES1, D2D1_BITMAP_OPTIONS_NONE,
+    ID2D1Bitmap1, ID2D1DeviceContext, D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+#[cfg(windows)]
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatGif, GUID_WICPixelFormat32bppPBGRA,
-    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICBitmapSource, IWICImagingFactory,
-    IWICMetadataQueryReader, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand, WICDecodeMetadataCacheOnLoad,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory,
+    WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
 };
-use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-use windows::Win32::System::Variant::{VT_UI1, VT_UI2, VT_UI4};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 
 const DEFAULT_FRAME_DELAY_MS: u32 = 100;
@@ -33,7 +39,7 @@ pub struct DecodedFrame {
     pub pixels_pbgra: Vec<u8>,
 }
 
-/// Decoded image or animated GIF ready to upload to GPU `ID2D1Bitmap1` textures.
+/// Decoded image or animated GIF/WebP ready to upload to GPU textures.
 pub struct DecodedAnimation {
     pub width: u32,
     pub height: u32,
@@ -41,17 +47,20 @@ pub struct DecodedAnimation {
 }
 
 /// GPU-resident animated bitmap sequence backed by `ID2D1Bitmap1`.
+#[cfg(windows)]
 pub struct GpuAnimation {
     pub width: u32,
     pub height: u32,
     pub frames: Vec<GpuFrame>,
 }
 
+#[cfg(windows)]
 pub struct GpuFrame {
     pub delay_ms: u32,
     pub bitmap: ID2D1Bitmap1,
 }
 
+#[cfg(windows)]
 impl GpuAnimation {
     fn upload_frames(dc: &ID2D1DeviceContext, decoded: &DecodedAnimation) -> Result<Vec<GpuFrame>> {
         let props = D2D1_BITMAP_PROPERTIES1 {
@@ -111,12 +120,12 @@ impl GpuAnimation {
     }
 }
 
-/// Decodes a local `.gif`, `.webp`, `.png`, or `.jpg` into premultiplied BGRA frames via WIC.
+/// Decodes a local `.gif`, `.webp`, `.png`, or `.jpg` into premultiplied BGRA frames.
 pub fn decode_image_file(path: &Path) -> Result<DecodedAnimation> {
     decode_image_file_progressive(path, None::<fn(DecodedAnimation)>)
 }
 
-/// Decodes a local image file, optionally emitting Frame 0 immediately for multi-frame GIFs
+/// Decodes a local image file, optionally emitting Frame 0 immediately for multi-frame animations
 /// before decoding the remaining frames (`tail` contains frames `1..N` when callback fires).
 pub fn decode_image_file_progressive<F>(
     path: &Path,
@@ -125,158 +134,120 @@ pub fn decode_image_file_progressive<F>(
 where
     F: FnMut(DecodedAnimation),
 {
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
-            .context("failed to create IWICImagingFactory")?;
-
-    let wide_path = HSTRING::from(path.as_os_str());
-    let cache_mode = if on_first_frame.is_some() {
-        WICDecodeMetadataCacheOnDemand
-    } else {
-        WICDecodeMetadataCacheOnLoad
-    };
-    let decoder: IWICBitmapDecoder = unsafe {
-        factory.CreateDecoderFromFilename(&wide_path, None, GENERIC_READ, cache_mode)
-    }
-    .with_context(|| format!("failed to decode image {}", path.display()))?;
-
-    decode_from_decoder_with_hook(&factory, &decoder, &path.display().to_string(), on_first_frame)
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("failed to read image file {}", path.display()))?;
+    decode_bytes_with_hook(&bytes, &path.display().to_string(), on_first_frame)
 }
 
-/// Decodes in-memory image bytes (`.gif`, `.webp`, `.png`, `.jpg`) into premultiplied BGRA frames via WIC.
+/// Decodes in-memory image bytes (`.gif`, `.webp`, `.png`, `.jpg`) into premultiplied BGRA frames.
 pub fn decode_image_bytes(bytes: &[u8]) -> Result<DecodedAnimation> {
-    if bytes.is_empty() {
-        bail!("image byte buffer is empty");
-    }
-
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
-            .context("failed to create IWICImagingFactory")?;
-
-    let stream = unsafe { SHCreateMemStream(Some(bytes)) }
-        .context("SHCreateMemStream returned null for image bytes")?;
-
-    let decoder: IWICBitmapDecoder = unsafe {
-        factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
-    }
-    .context("failed to decode in-memory image stream")?;
-
-    decode_from_decoder_with_hook(&factory, &decoder, "<memory>", None::<fn(DecodedAnimation)>)
+    decode_bytes_with_hook(bytes, "<memory>", None::<fn(DecodedAnimation)>)
 }
 
-fn decode_from_decoder_with_hook<F>(
-    factory: &IWICImagingFactory,
-    decoder: &IWICBitmapDecoder,
+fn decode_bytes_with_hook<F>(
+    bytes: &[u8],
     label: &str,
     on_first_frame: Option<F>,
 ) -> Result<DecodedAnimation>
 where
     F: FnMut(DecodedAnimation),
 {
-    let frame_count = unsafe { decoder.GetFrameCount() }.context("GetFrameCount failed")?;
-    if frame_count == 0 {
-        bail!("image contains zero frames: {label}");
+    if bytes.is_empty() {
+        bail!("image byte buffer is empty: {label}");
     }
 
-    let container_guid = unsafe { decoder.GetContainerFormat() }.unwrap_or_default();
-    let is_gif = container_guid == GUID_ContainerFormatGif || frame_count > 1;
+    let format = image::guess_format(bytes).ok();
+    match format {
+        Some(ImageFormat::Gif) => {
+            let decoder = GifDecoder::new(Cursor::new(bytes))
+                .with_context(|| format!("failed to initialize GIF decoder for {label}"))?;
+            return decode_animated_frames(decoder.into_frames(), label, on_first_frame);
+        }
+        Some(ImageFormat::WebP) => {
+            if let Ok(decoder) = WebPDecoder::new(Cursor::new(bytes)) {
+                if decoder.has_animation() {
+                    return decode_animated_frames(decoder.into_frames(), label, on_first_frame);
+                }
+            }
+        }
+        _ => {}
+    }
 
-    if !is_gif || frame_count == 1 {
-        let frame = unsafe { decoder.GetFrame(0) }.context("GetFrame(0) failed")?;
-        let (raw_w, raw_h, raw_pixels) = convert_frame_to_pbgra(factory, &frame)?;
-        let (w, h, pixels) = downscale_if_needed(raw_w, raw_h, &raw_pixels, MAX_DIMENSION_PX);
-        return Ok(DecodedAnimation {
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .with_context(|| format!("failed to detect image format for {label}"))?;
+    let dyn_img = reader
+        .decode()
+        .with_context(|| format!("failed to decode image {label}"))?;
+    let rgba_img = dyn_img.to_rgba8();
+    let (raw_w, raw_h) = rgba_img.dimensions();
+    if raw_w == 0 || raw_h == 0 {
+        bail!("invalid image dimensions {raw_w}x{raw_h}: {label}");
+    }
+    let raw_pbgra = rgba_to_pbgra(rgba_img.as_raw());
+    let (w, h, pixels) = downscale_if_needed(raw_w, raw_h, &raw_pbgra, MAX_DIMENSION_PX);
+    Ok(DecodedAnimation {
+        width: w,
+        height: h,
+        frames: vec![DecodedFrame {
             width: w,
             height: h,
-            frames: vec![DecodedFrame {
-                width: w,
-                height: h,
-                delay_ms: DEFAULT_FRAME_DELAY_MS,
-                pixels_pbgra: pixels,
-            }],
-        });
-    }
-
-    decode_gif_frames(factory, decoder, frame_count, on_first_frame)
+            delay_ms: DEFAULT_FRAME_DELAY_MS,
+            pixels_pbgra: pixels,
+        }],
+    })
 }
 
-fn decode_gif_frames<F>(
-    factory: &IWICImagingFactory,
-    decoder: &IWICBitmapDecoder,
-    frame_count: u32,
+fn decode_animated_frames<F>(
+    frames_iter: image::Frames<'_>,
+    label: &str,
     mut on_first_frame: Option<F>,
 ) -> Result<DecodedAnimation>
 where
     F: FnMut(DecodedAnimation),
 {
-    let first_frame = unsafe { decoder.GetFrame(0) }.context("GetFrame(0) failed")?;
-    let mut canvas_w = 0u32;
-    let mut canvas_h = 0u32;
-    unsafe { first_frame.GetSize(&mut canvas_w, &mut canvas_h) }?;
+    let mut plan: Option<DownscalePlan> = None;
+    let mut out_w = 0u32;
+    let mut out_h = 0u32;
+    let mut frames = Vec::new();
+    let mut seen_any = false;
 
-    if let Ok(global_meta) = unsafe { decoder.GetMetadataQueryReader() } {
-        if let Some(w) = read_meta_u32(&global_meta, "/logscrdesc/Width") {
-            if w > 0 {
-                canvas_w = w;
-            }
+    for (idx, frame_res) in frames_iter.enumerate() {
+        let frame = frame_res
+            .with_context(|| format!("failed to decode animation frame {idx} for {label}"))?;
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        let ms = if denom == 0 {
+            DEFAULT_FRAME_DELAY_MS
+        } else {
+            numer / denom
+        };
+        let delay_ms = if ms < 20 { DEFAULT_FRAME_DELAY_MS } else { ms };
+
+        let buf = frame.into_buffer();
+        let (fw, fh) = buf.dimensions();
+        if fw == 0 || fh == 0 {
+            continue;
         }
-        if let Some(h) = read_meta_u32(&global_meta, "/logscrdesc/Height") {
-            if h > 0 {
-                canvas_h = h;
-            }
-        }
-    }
+        let pbgra = rgba_to_pbgra(buf.as_raw());
+        let active_plan = plan.get_or_insert_with(|| DownscalePlan::new(fw, fh, MAX_DIMENSION_PX));
+        out_w = active_plan.nw;
+        out_h = active_plan.nh;
 
-    if canvas_w == 0 || canvas_h == 0 {
-        bail!("invalid GIF dimensions {canvas_w}x{canvas_h}");
-    }
+        let scaled = if fw == active_plan.w && fh == active_plan.h {
+            active_plan.apply(&pbgra)
+        } else {
+            downscale_if_needed(fw, fh, &pbgra, MAX_DIMENSION_PX).2
+        };
 
-    let canvas_len = (canvas_w as usize)
-        .checked_mul(canvas_h as usize)
-        .and_then(|n| n.checked_mul(4))
-        .context("GIF logical canvas size overflow")?;
-
-    let mut canvas = vec![0u8; canvas_len];
-    let mut prev_canvas = vec![0u8; canvas_len];
-    let mut frames = Vec::with_capacity(frame_count as usize);
-    let plan = DownscalePlan::new(canvas_w, canvas_h, MAX_DIMENSION_PX);
-    let out_w = plan.nw;
-    let out_h = plan.nh;
-
-    for idx in 0..frame_count {
-        let frame = unsafe { decoder.GetFrame(idx) }
-            .with_context(|| format!("GetFrame({idx}) failed"))?;
-        let (fw, fh, fpixels) = convert_frame_to_pbgra(factory, &frame)?;
-
-        let mut left = 0u32;
-        let mut top = 0u32;
-        let mut delay_ms = DEFAULT_FRAME_DELAY_MS;
-        let mut disposal = 0u32;
-
-        if let Ok(meta) = unsafe { frame.GetMetadataQueryReader() } {
-            left = read_meta_u32(&meta, "/imgdesc/Left").unwrap_or(0);
-            top = read_meta_u32(&meta, "/imgdesc/Top").unwrap_or(0);
-            if let Some(raw_delay) = read_meta_u32(&meta, "/grctlext/Delay") {
-                let ms = raw_delay.saturating_mul(10);
-                delay_ms = if ms < 20 { DEFAULT_FRAME_DELAY_MS } else { ms };
-            }
-            disposal = read_meta_u32(&meta, "/grctlext/Disposal").unwrap_or(0);
-        }
-
-        if disposal == 3 {
-            prev_canvas.copy_from_slice(&canvas);
-        }
-
-        composite_pbgra(&mut canvas, canvas_w, canvas_h, &fpixels, fw, fh, left, top);
-
-        let scaled = plan.apply(&canvas);
         let decoded_frame = DecodedFrame {
             width: out_w,
             height: out_h,
             delay_ms,
             pixels_pbgra: scaled,
         };
-        if idx == 0 {
+
+        if !seen_any {
+            seen_any = true;
             if let Some(ref mut cb) = on_first_frame {
                 cb(DecodedAnimation {
                     width: out_w,
@@ -289,12 +260,10 @@ where
         } else {
             frames.push(decoded_frame);
         }
+    }
 
-        match disposal {
-            2 => clear_rect_pbgra(&mut canvas, canvas_w, canvas_h, left, top, fw, fh),
-            3 => canvas.copy_from_slice(&prev_canvas),
-            _ => {}
-        }
+    if !seen_any {
+        bail!("image contains zero frames: {label}");
     }
 
     Ok(DecodedAnimation {
@@ -304,7 +273,30 @@ where
     })
 }
 
+/// Converts straight RGBA8 pixels to premultiplied BGRA8 (compatible with Direct2D & Metal/CoreGraphics).
+fn rgba_to_pbgra(rgba: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; rgba.len()];
+    for (src, dst) in rgba.chunks_exact(4).zip(out.chunks_exact_mut(4)) {
+        let a = src[3] as u32;
+        if a == 255 {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = 255;
+        } else if a == 0 {
+            dst.fill(0);
+        } else {
+            dst[0] = ((src[2] as u32 * a + 127) / 255) as u8;
+            dst[1] = ((src[1] as u32 * a + 127) / 255) as u8;
+            dst[2] = ((src[0] as u32 * a + 127) / 255) as u8;
+            dst[3] = a as u8;
+        }
+    }
+    out
+}
+
 /// Decodes a Win32 `HICON` handle directly into premultiplied BGRA8 via WIC.
+#[cfg(windows)]
 pub fn decode_hicon_to_frame(hicon_raw: isize) -> Result<DecodedFrame> {
     if hicon_raw == 0 {
         bail!("null HICON");
@@ -324,14 +316,7 @@ pub fn decode_hicon_to_frame(hicon_raw: isize) -> Result<DecodedFrame> {
     })
 }
 
-fn convert_frame_to_pbgra(
-    factory: &IWICImagingFactory,
-    frame: &IWICBitmapFrameDecode,
-) -> Result<(u32, u32, Vec<u8>)> {
-    let source: IWICBitmapSource = frame.cast()?;
-    convert_source_to_pbgra(factory, &source)
-}
-
+#[cfg(windows)]
 fn convert_source_to_pbgra(
     factory: &IWICImagingFactory,
     source: &IWICBitmapSource,
@@ -360,89 +345,6 @@ fn convert_source_to_pbgra(
     unsafe { converter.CopyPixels(std::ptr::null(), stride, &mut buffer) }?;
 
     Ok((width, height, buffer))
-}
-
-fn read_meta_u32(reader: &IWICMetadataQueryReader, query: &str) -> Option<u32> {
-    let wide = HSTRING::from(query);
-    let mut var = PROPVARIANT::default();
-    let res = unsafe { reader.GetMetadataByName(&wide, &mut var) };
-    if res.is_err() {
-        return None;
-    }
-
-    let val = unsafe {
-        let inner = &var.Anonymous.Anonymous;
-        match inner.vt {
-            VT_UI1 => Some(inner.Anonymous.bVal as u32),
-            VT_UI2 => Some(inner.Anonymous.uiVal as u32),
-            VT_UI4 => Some(inner.Anonymous.ulVal),
-            _ => None,
-        }
-    };
-
-    unsafe {
-        let _ = PropVariantClear(&mut var);
-    }
-    val
-}
-
-fn composite_pbgra(
-    dst: &mut [u8],
-    dst_w: u32,
-    dst_h: u32,
-    src: &[u8],
-    src_w: u32,
-    src_h: u32,
-    left: u32,
-    top: u32,
-) {
-    let max_x = dst_w.min(left.saturating_add(src_w));
-    let max_y = dst_h.min(top.saturating_add(src_h));
-
-    for dy in top..max_y {
-        let sy = dy - top;
-        for dx in left..max_x {
-            let sx = dx - left;
-            let si = ((sy * src_w + sx) * 4) as usize;
-            let di = ((dy * dst_w + dx) * 4) as usize;
-
-            let sa = src[si + 3] as u32;
-            if sa == 0 {
-                continue;
-            }
-            if sa == 255 {
-                dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
-                continue;
-            }
-
-            let inv_a = 255 - sa;
-            for c in 0..4 {
-                let s = src[si + c] as u32;
-                let d = dst[di + c] as u32;
-                dst[di + c] = (s + (d * inv_a + 127) / 255).min(255) as u8;
-            }
-        }
-    }
-}
-
-fn clear_rect_pbgra(
-    buf: &mut [u8],
-    buf_w: u32,
-    buf_h: u32,
-    left: u32,
-    top: u32,
-    w: u32,
-    h: u32,
-) {
-    let max_x = buf_w.min(left.saturating_add(w));
-    let max_y = buf_h.min(top.saturating_add(h));
-    for y in top..max_y {
-        let start = ((y * buf_w + left) * 4) as usize;
-        let end = ((y * buf_w + max_x) * 4) as usize;
-        if end <= buf.len() && start < end {
-            buf[start..end].fill(0);
-        }
-    }
 }
 
 struct DownscalePlan {
@@ -542,7 +444,6 @@ fn downscale_if_needed(w: u32, h: u32, src: &[u8], max_dim: u32) -> (u32, u32, V
 mod tests {
     use super::*;
     use std::fs;
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 
     fn minimal_two_frame_gif_bytes() -> &'static [u8] {
         #[rustfmt::skip]
@@ -566,17 +467,11 @@ mod tests {
     }
 
     #[test]
-    fn wic_decodes_minimal_two_frame_gif_with_delays() {
+    fn decodes_minimal_two_frame_gif_with_delays() {
         let tmp = std::env::temp_dir().join("focusgrow_gfx_test_2frame.gif");
         fs::write(&tmp, minimal_two_frame_gif_bytes()).unwrap();
 
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        }
         let decoded = decode_image_file(&tmp).expect("decode 2-frame gif");
-        unsafe {
-            CoUninitialize();
-        }
         let _ = fs::remove_file(&tmp);
 
         assert_eq!(decoded.width, 1);
@@ -587,20 +482,35 @@ mod tests {
     }
 
     #[test]
-    fn wic_decodes_two_frame_gif_from_memory_bytes() {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        }
+    fn decodes_two_frame_gif_from_memory_bytes() {
         let decoded = decode_image_bytes(minimal_two_frame_gif_bytes()).expect("decode gif bytes");
-        unsafe {
-            CoUninitialize();
-        }
 
         assert_eq!(decoded.width, 1);
         assert_eq!(decoded.height, 1);
         assert_eq!(decoded.frames.len(), 2);
         assert_eq!(decoded.frames[0].delay_ms, 100);
         assert_eq!(decoded.frames[1].delay_ms, 200);
+    }
+
+    #[test]
+    fn progressive_gif_emits_frame_zero_then_tail() {
+        let tmp = std::env::temp_dir().join("focusgrow_gfx_test_prog.gif");
+        fs::write(&tmp, minimal_two_frame_gif_bytes()).unwrap();
+
+        let mut first_count = 0usize;
+        let tail = decode_image_file_progressive(
+            &tmp,
+            Some(|first: DecodedAnimation| {
+                first_count = first.frames.len();
+                assert_eq!(first.frames[0].delay_ms, 100);
+            }),
+        )
+        .expect("progressive decode");
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(first_count, 1);
+        assert_eq!(tail.frames.len(), 1);
+        assert_eq!(tail.frames[0].delay_ms, 200);
     }
 
     #[test]
@@ -611,4 +521,3 @@ mod tests {
         assert_eq!(out.len(), px.len());
     }
 }
-

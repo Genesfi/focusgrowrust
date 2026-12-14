@@ -15,9 +15,14 @@ authors = ["FocusGrow"]
 [workspace.dependencies]
 anyhow = "1.0.104"
 base64 = "0.22.1"
+cpal = "0.15"
+directories = "6.0"
+image = { version = "0.25", default-features = false, features = ["gif", "png", "jpeg", "webp"] }
+rfd = "0.15"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 thiserror = "2.0.20"
+tiny-skia = "0.11"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 windows-numerics = "0.3.1"
 

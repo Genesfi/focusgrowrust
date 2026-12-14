@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows (Full Workspace)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check & Test Workspace
+        run: cargo test --workspace
+
+  macos:
+    name: macOS (Core, Audio & Gfx)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check & Test Cross-Platform Crates
+        # Add `-p focusgrow-app` here once Phase 3-5 (CanvasBackend, winit, NSWorkspace) are in place.
+        run: cargo test -p focusgrow-core -p focusgrow-audio -p focusgrow-gfx

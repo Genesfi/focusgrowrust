@@ -91,20 +91,18 @@ flowchart TD
 ## 4. Rencana Kerja & Tahapan Implementasi (Roadmap)
 
 ### 📌 Fase 1: Pembersihan Core & Dependensi Cross-Platform
-- [ ] **1.1**: Update `focusgrow-core/src/config.rs`:
+- [x] **1.1**: Update `focusgrow-core/src/config.rs`:
   - Tambahkan dependency `directories = "6.0"` di workspace.
-  - Ganti `LOCALAPPDATA` dengan `ProjectDirs::from("com", "focusgrow", "FocusGrow")`.
-- [ ] **1.2**: Update `focusgrow-gfx/src/gif_decoder.rs`:
-  - Ganti decoder WIC dengan crate `image = "0.25"` untuk decode frame GIF & PNG.
-- [ ] **1.3**: Update `file_dialog.rs`:
-  - Ganti implementasi COM dengan `rfd::FileDialog`.
+  - Resolusi path lintas-OS via `directories::BaseDirs` (`%LocalAppData%\FocusGrow` di Windows, `~/Library/Application Support/FocusGrow` di macOS).
+- [x] **1.2**: Update `focusgrow-gfx/src/gif_decoder.rs`:
+  - Ganti decoder WIC dengan crate `image = "0.25"` untuk decode frame GIF, animated WebP, PNG & JPEG (lengkap dengan progressive Frame-0).
+- [x] **1.3**: Update `file_dialog.rs`:
+  - Ganti implementasi COM dengan `rfd::FileDialog` + guard `build.rs` untuk non-Windows.
 
 ### 📌 Fase 2: Modernisasi Audio Engine (`focusgrow-audio`)
-- [ ] **2.1**: Tambahkan `cpal = "0.15"` ke `focusgrow-audio`.
-- [ ] **2.2**: Buat modul `crates/focusgrow-audio/src/cpal_output.rs`.
-- [ ] **2.3**: Buat abstraksi trait `AudioOutputDevice` dan conditionally compile:
-  - `#[cfg(windows)] mod wasapi;`
-  - `#[cfg(target_os = "macos")] mod cpal_output;` (atau `cpal` untuk semua OS).
+- [x] **2.1**: Tambahkan `cpal = "0.15"` ke `focusgrow-audio` dan isolasi `windows` ke `[target.'cfg(windows)'.dependencies]`.
+- [x] **2.2**: Buat modul `crates/focusgrow-audio/src/cpal_output.rs` (lengkap dengan resampler 44.1kHz → 48kHz CoreAudio & custom audio playback via `afplay` di macOS).
+- [x] **2.3**: Conditionally compile `wasapi` di Windows (`#[cfg(windows)]`) dan `cpal_output` sebagai backend default di macOS/Linux (`#[cfg(not(windows))]`).
 
 ### 📌 Fase 3: Abstraksi UI Canvas & Backend Rendering
 - [ ] **3.1**: Definisikan interface rendering 2D generic (`CanvasBackend`).
