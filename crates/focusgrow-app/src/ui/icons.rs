@@ -847,6 +847,7 @@ pub(super) fn draw_rotated_pill_fx(
     draw_rotated_vector_icon(dc, Some(factory), rect, icon, fg, angle_deg)
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_icon_badge(
     dc: &ID2D1DeviceContext,
     factory: &ID2D1Factory1,

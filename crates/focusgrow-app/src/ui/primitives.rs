@@ -28,6 +28,7 @@ pub(super) fn pt(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_slider_track(dc: &ID2D1DeviceContext, rect: RectF, norm: f32, accent: &str) -> Result<()> {
     let cy = rect.y + rect.h * 0.5;
     let t = norm.clamp(0.0, 1.0);
@@ -131,6 +132,7 @@ pub(super) fn draw_accent_stepper_row(
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_dashed_divider(dc: &ID2D1DeviceContext, x: f32, y: f32, w: f32) -> Result<()> {
     let brush = unsafe { dc.CreateSolidColorBrush(&rgba(255, 255, 255, 0.10), None) }?;
     let mut cur = x;
@@ -144,6 +146,7 @@ pub(super) fn draw_dashed_divider(dc: &ID2D1DeviceContext, x: f32, y: f32, w: f3
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_setting_inline_row(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
@@ -172,6 +175,7 @@ pub(super) fn draw_setting_inline_row(
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_setting_card_row(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
@@ -715,6 +719,7 @@ pub(super) fn draw_text_with_fmt(
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_text(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,

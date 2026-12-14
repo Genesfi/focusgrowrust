@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Memory-~10%20MB%20PiP%20%7C%20~15%20MB%20Full-brightgreen" alt="Memory ~10 MB PiP | ~15 MB Full">
   <img src="https://img.shields.io/badge/Audio-WASAPI%20Synth-green" alt="WASAPI">
   <img src="https://img.shields.io/badge/Media%20Sync-Spotify%20%7C%20YT%20Music-1DB954?logo=spotify" alt="Media Sync">
-  <img src="https://img.shields.io/badge/License-MIT-blue" alt="License">
+  <img src="https://img.shields.io/badge/License-GPLv3-blue" alt="License: GPL-3.0">
 </p>
 
 > ⚡ **Ultra-Lightweight Footprint:** Built in pure native Rust + Direct2D with zero WebView/Electron overhead — FocusGrow uses **only ~10 MB RAM in PiP mode** and **~15 MB RAM in full dashboard mode** (compared to **~50 MB** for the built-in Windows Clock/Timer app), making it ideal as an always-on desktop focus timer.
@@ -178,4 +178,4 @@ Legacy WebView2 `focusgrow_data.json` data is imported automatically on first ru
 
 ## 📄 License
 
-Distributed under the MIT License. See [LICENSE](../LICENSE).
+Distributed under the GNU General Public License v3.0 (GPL-3.0). See [LICENSE](LICENSE).

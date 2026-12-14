@@ -368,6 +368,124 @@ pub(super) fn draw_vector_icon(
             let tip = Point::new(cx + rad * a.cos(), cy + rad * a.sin());
             c.fill_circle(tip, 1.5, color)?;
         }
+        VectorIcon::SkipPrev => {
+            let h_r = (s * 0.17).clamp(2.6, 6.0);
+            let bar_w = (s * 0.07).clamp(1.3, 2.2);
+            let bar_x = cx - h_r * 1.15;
+            c.fill_rounded_rect(Rect::new(bar_x, cy - h_r, bar_w, h_r * 2.0), 0.5, color)?;
+            let tip_x = bar_x + bar_w + 0.6;
+            let base_x = cx + h_r * 1.05;
+            c.fill_path(
+                &[
+                    PathSegment::MoveTo(Point::new(base_x, cy - h_r)),
+                    PathSegment::LineTo(Point::new(tip_x, cy)),
+                    PathSegment::LineTo(Point::new(base_x, cy + h_r)),
+                    PathSegment::Close,
+                ],
+                color,
+            )?;
+        }
+        VectorIcon::SkipNext => {
+            let h_r = (s * 0.17).clamp(2.6, 6.0);
+            let bar_w = (s * 0.07).clamp(1.3, 2.2);
+            let bar_x = cx + h_r * 1.15 - bar_w;
+            c.fill_rounded_rect(Rect::new(bar_x, cy - h_r, bar_w, h_r * 2.0), 0.5, color)?;
+            let base_x = cx - h_r * 1.05;
+            let tip_x = bar_x - 0.6;
+            c.fill_path(
+                &[
+                    PathSegment::MoveTo(Point::new(base_x, cy - h_r)),
+                    PathSegment::LineTo(Point::new(tip_x, cy)),
+                    PathSegment::LineTo(Point::new(base_x, cy + h_r)),
+                    PathSegment::Close,
+                ],
+                color,
+            )?;
+        }
+        VectorIcon::Gear => {
+            let r_outer = (r * 1.06).max(4.8);
+            let inner = (r * 0.36).max(1.7);
+            c.stroke_circle(Point::new(cx, cy), r_outer * 0.78, color, StrokeStyle::round(1.6))?;
+            for i in 0..8 {
+                let a = (i as f32 / 8.0) * std::f32::consts::TAU;
+                c.draw_line(
+                    Point::new(cx + r_outer * 0.72 * a.cos(), cy + r_outer * 0.72 * a.sin()),
+                    Point::new(cx + r_outer * 1.02 * a.cos(), cy + r_outer * 1.02 * a.sin()),
+                    color,
+                    StrokeStyle::round(1.5),
+                )?;
+            }
+            c.stroke_circle(Point::new(cx, cy), inner, color, StrokeStyle::round(1.2))?;
+        }
+        VectorIcon::Palette => {
+            let rad = (r * 0.96).max(4.2);
+            c.stroke_circle(Point::new(cx, cy), rad, color, StrokeStyle::round(1.3))?;
+            for (dx, dy) in [(-0.35, -0.2), (0.05, -0.4), (0.4, -0.05)] {
+                c.fill_circle(Point::new(cx + rad * dx, cy + rad * dy), 1.2, color)?;
+            }
+        }
+        VectorIcon::Smartphone => {
+            let w = (r * 1.35).max(5.5);
+            let h = (r * 2.15).max(8.5);
+            c.stroke_rounded_rect(
+                Rect::new(cx - w * 0.5, cy - h * 0.5, w, h),
+                1.8,
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+            c.fill_circle(Point::new(cx, cy + h * 0.32), 0.9, color)?;
+        }
+        VectorIcon::PipPop => {
+            let w = r * 2.1;
+            let h = r * 1.65;
+            c.stroke_rounded_rect(
+                Rect::new(cx - w * 0.5, cy - h * 0.5, w, h),
+                1.8,
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+            c.fill_rounded_rect(
+                Rect::new(cx + w * 0.04, cy + h * 0.02, w * 0.38, h * 0.34),
+                1.0,
+                color,
+            )?;
+        }
+        VectorIcon::RingCircle => {
+            c.stroke_circle(Point::new(cx, cy), (r * 0.9).max(3.6), color, StrokeStyle::round(1.5))?;
+        }
+        VectorIcon::HourglassMini => {
+            let dx = r * 0.72;
+            let dy = r * 0.85;
+            c.draw_line(Point::new(cx - dx, cy - dy), Point::new(cx + dx, cy - dy), color, StrokeStyle::round(1.35))?;
+            c.draw_line(Point::new(cx - dx, cy + dy), Point::new(cx + dx, cy + dy), color, StrokeStyle::round(1.35))?;
+            c.draw_line(Point::new(cx - dx * 0.85, cy - dy), Point::new(cx + dx * 0.85, cy + dy), color, StrokeStyle::round(1.2))?;
+            c.draw_line(Point::new(cx + dx * 0.85, cy - dy), Point::new(cx - dx * 0.85, cy + dy), color, StrokeStyle::round(1.2))?;
+        }
+        VectorIcon::BarsMini => {
+            for (dx, h_fac) in [(-0.55f32, 0.55f32), (0.0, 0.95), (0.55, 0.70)] {
+                let bh = r * 1.6 * h_fac;
+                c.fill_rounded_rect(
+                    Rect::new(cx + r * dx - 1.0, cy + r * 0.8 - bh, 2.0, bh),
+                    0.8,
+                    color,
+                )?;
+            }
+        }
+        VectorIcon::DotsMini => {
+            for i in 0..6 {
+                let a = (i as f32 / 6.0) * std::f32::consts::TAU;
+                c.fill_circle(
+                    Point::new(cx + r * 0.82 * a.cos(), cy + r * 0.82 * a.sin()),
+                    1.3,
+                    color,
+                )?;
+            }
+        }
+        VectorIcon::OrbitMini => {
+            c.stroke_circle(Point::new(cx, cy), r * 0.85, color, StrokeStyle::round(1.1))?;
+            c.fill_circle(Point::new(cx + r * 0.85, cy), 1.6, color)?;
+            c.fill_circle(Point::new(cx, cy), 1.8, color)?;
+        }
         VectorIcon::Person => {
             let rad = (r * 1.05).max(4.6);
             c.stroke_circle(

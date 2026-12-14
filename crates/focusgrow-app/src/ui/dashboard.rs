@@ -1,7 +1,7 @@
 use anyhow::Result;
 use focusgrow_core::{FocusTimer, SessionPhase};
 use focusgrow_gfx::dcomp::{hex_color, rgba};
-use focusgrow_gfx::D2DCanvas;
+use focusgrow_gfx::{draw_vinyl_disc, D2DCanvas};
 use windows::Win32::Graphics::Direct2D::{
     ID2D1DeviceContext, ID2D1Factory1, D2D1_ELLIPSE, D2D1_INTERPOLATION_MODE_LINEAR,
 };
@@ -20,12 +20,12 @@ use super::layout::find_hit;
 use super::modals::{draw_goal_modal, draw_prayer_modal};
 use super::pip::draw_music_ticker_pill;
 use super::primitives::{
-    contrast_fg, draw_accent_stepper_row,
+    contrast_fg, draw_accent_stepper_row, draw_cover_bitmap_circle, draw_cover_bitmap_rounded,
     draw_icon_circle_button, draw_neutral_segment_button, draw_progress_arc, draw_rounded_card, draw_text_nowrap,
     draw_text_shadow, draw_text_shadow_nowrap, format_completed_value,
     format_timer_subtitle, measure_text_width, pt,
 };
-use super::settings::draw_settings_modal;
+use super::settings::{draw_settings_modal, SettingsMediaHook};
 use super::share::draw_share_modal;
 use super::stats::draw_stats_modal;
 use super::timer_visuals::{draw_backdrop_media, draw_focus_ring};
@@ -115,7 +115,47 @@ pub(super) fn render_dashboard_ui(
 
     // Optional Settings & Preferences, Soundscape Mixer, Edit Goal, or Focus Statistics modal
     if let (Some(tab), Some(mr)) = (view.settings_tab, layout.modal_rect) {
-        draw_settings_modal(dc, factory, dwrite, card, mr, layout, view, tab)?;
+        let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+        draw_settings_modal(
+            &mut canvas,
+            &|hook| match hook {
+                SettingsMediaHook::GifThumb { rect, circle, opacity } => {
+                    if let Some(anim) = view.gif_anim {
+                        if let Some(frame) = anim.frames.get(view.gif_frame_index % anim.frames.len().max(1)) {
+                            if circle {
+                                draw_cover_bitmap_circle(
+                                    dc,
+                                    factory,
+                                    &frame.bitmap,
+                                    rect.x + rect.w * 0.5,
+                                    rect.y + rect.h * 0.5,
+                                    rect.w * 0.5,
+                                    opacity,
+                                )?;
+                            } else {
+                                draw_cover_bitmap_rounded(dc, factory, &frame.bitmap, rect, 8.0, opacity)?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                SettingsMediaHook::VinylDisc { cx, cy, radius } => draw_vinyl_disc(
+                    dc,
+                    cx,
+                    cy,
+                    radius,
+                    view.in_card_vinyl_angle,
+                    view.cover_bitmap,
+                    view.config.show_vinyl_spindle,
+                    view.effective_accent,
+                ),
+            },
+            card,
+            mr,
+            layout,
+            view,
+            tab,
+        )?;
     } else if view.show_ambient_mixer {
         if let Some(mr) = layout.modal_rect {
             let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
