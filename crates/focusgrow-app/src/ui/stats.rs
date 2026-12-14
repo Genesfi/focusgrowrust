@@ -749,7 +749,19 @@ pub(super) fn draw_stats_modal(
                     dc.DrawBitmap(bmp, Some(&ico_r.to_d2d()), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
                 }
             } else {
-                let (tile_bg, tile_border) = app_monogram_color(app.exe_name);
+                let (c_bg, c_border) = app_monogram_color(app.exe_name);
+                let tile_bg = windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                    r: c_bg.r,
+                    g: c_bg.g,
+                    b: c_bg.b,
+                    a: c_bg.a,
+                };
+                let tile_border = windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                    r: c_border.r,
+                    g: c_border.g,
+                    b: c_border.b,
+                    a: c_border.a,
+                };
                 draw_rounded_card(dc, ico_r, 5.0, tile_bg, tile_border, 1.0)?;
                 let initial = app.exe_name.chars().find(|c| c.is_alphanumeric()).unwrap_or('A').to_ascii_uppercase().to_string();
                 draw_text_nowrap(

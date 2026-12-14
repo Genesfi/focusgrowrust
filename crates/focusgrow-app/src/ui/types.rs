@@ -523,6 +523,7 @@ pub struct RenderView<'a> {
     pub block_countdown_sec: Option<u8>,
     pub is_auto_paused: bool,
     pub completed_spin_deg: f32,
+    #[allow(dead_code)]
     pub guard_refresh_spin_deg: f32,
     pub update_status: &'a crate::updater::UpdateStatus,
 }

@@ -93,7 +93,24 @@ pub(super) fn render_dashboard_ui(
             h: (left.y + left.h - bot_y).max(210.0),
         };
         draw_rounded_card(dc, bot_card, 12.0, rgba(36, 36, 38, 0.96), rgba(255, 255, 255, 0.08), 1.0)?;
-        draw_right_guard_card(dc, factory, dwrite, bot_card, layout, view)?;
+        let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+        draw_right_guard_card(&mut canvas, bot_card, layout, view, &|idx, icon_r| {
+            if let Some(bmp) = view.running_apps.get(idx).and_then(|a| a.icon) {
+                unsafe {
+                    dc.DrawBitmap(
+                        bmp,
+                        Some(&icon_r.to_d2d()),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_LINEAR,
+                        None,
+                        None,
+                    );
+                }
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })?;
     }
 
     // Optional Settings & Preferences, Soundscape Mixer, Edit Goal, or Focus Statistics modal

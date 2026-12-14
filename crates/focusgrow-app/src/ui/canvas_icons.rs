@@ -345,6 +345,29 @@ pub(super) fn draw_vector_icon(
             )?;
             c.fill_circle(Point::new(cx, cy + rad * 0.92), 1.3, color)?;
         }
+        VectorIcon::Globe => {
+            let rad = (r * 0.94).max(4.0);
+            c.stroke_circle(Point::new(cx, cy), rad, color, StrokeStyle::round(1.3))?;
+            c.draw_line(
+                Point::new(cx - rad * 0.95, cy),
+                Point::new(cx + rad * 0.95, cy),
+                color,
+                StrokeStyle::round(1.15),
+            )?;
+            c.draw_line(
+                Point::new(cx, cy - rad * 0.95),
+                Point::new(cx, cy + rad * 0.95),
+                color,
+                StrokeStyle::round(1.1),
+            )?;
+        }
+        VectorIcon::Refresh => {
+            let rad = (r * 0.88).max(3.8);
+            c.draw_arc(Point::new(cx, cy), rad, 30.0, 280.0, color, StrokeStyle::round(1.4))?;
+            let a = (310.0 - 90.0f32).to_radians();
+            let tip = Point::new(cx + rad * a.cos(), cy + rad * a.sin());
+            c.fill_circle(tip, 1.5, color)?;
+        }
         VectorIcon::Person => {
             let rad = (r * 1.05).max(4.6);
             c.stroke_circle(
@@ -367,6 +390,17 @@ pub(super) fn draw_vector_icon(
         }
     }
     Ok(())
+}
+
+pub(super) fn draw_vector_pill_fx(
+    c: &mut dyn CanvasBackend,
+    rect: RectF,
+    icon: VectorIcon,
+    hovered: bool,
+    active: bool,
+    accent: &str,
+) -> Result<()> {
+    draw_vector_pill(c, Some(rect), icon, hovered, active, accent)
 }
 
 pub(super) fn draw_icon_badge(

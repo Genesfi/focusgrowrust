@@ -9,13 +9,13 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform">
   <img src="https://img.shields.io/badge/Language-Rust%202021-orange?logo=rust" alt="Rust">
   <img src="https://img.shields.io/badge/Graphics-Direct2D%20%2B%20DirectComposition-blueviolet" alt="Direct2D">
-  <img src="https://img.shields.io/badge/Memory-~10%20MB%20(PiP%20Mode)-brightgreen" alt="Memory ~10 MB in PiP">
+  <img src="https://img.shields.io/badge/Memory-~10%20MB%20PiP%20%7C%20~15%20MB%20Full-brightgreen" alt="Memory ~10 MB PiP | ~15 MB Full">
   <img src="https://img.shields.io/badge/Audio-WASAPI%20Synth-green" alt="WASAPI">
   <img src="https://img.shields.io/badge/Media%20Sync-Spotify%20%7C%20YT%20Music-1DB954?logo=spotify" alt="Media Sync">
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="License">
 </p>
 
-> ⚡ **Ultra-Lightweight Footprint:** Built in pure native Rust + Direct2D with zero WebView/Electron overhead — FocusGrow uses **only ~10 MB RAM in PiP mode** (compared to **~50 MB** for the built-in Windows Clock/Timer app), making it ideal as an always-on desktop focus timer.
+> ⚡ **Ultra-Lightweight Footprint:** Built in pure native Rust + Direct2D with zero WebView/Electron overhead — FocusGrow uses **only ~10 MB RAM in PiP mode** and **~15 MB RAM in full dashboard mode** (compared to **~50 MB** for the built-in Windows Clock/Timer app), making it ideal as an always-on desktop focus timer.
 
 ---
 

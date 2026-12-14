@@ -284,6 +284,93 @@ pub(super) fn draw_segment_button(
     )
 }
 
+pub(super) fn draw_guard_tab_pill_icon(
+    c: &mut dyn CanvasBackend,
+    rect_opt: Option<RectF>,
+    label: &str,
+    icon: Option<VectorIcon>,
+    active: bool,
+    hovered: bool,
+    accent: &str,
+) -> Result<()> {
+    let Some(rect) = rect_opt else {
+        return Ok(());
+    };
+    let (fill, border, fg) = if active {
+        (
+            Color::from_hex(accent, 0.96),
+            Color::rgba(255, 255, 255, 0.14),
+            Color::contrast_fg(accent),
+        )
+    } else if hovered {
+        (
+            Color::rgba(52, 52, 60, 0.80),
+            Color::rgba(255, 255, 255, 0.08),
+            Color::rgba(236, 236, 244, 0.96),
+        )
+    } else {
+        (
+            Color::TRANSPARENT,
+            Color::TRANSPARENT,
+            Color::rgba(182, 182, 192, 0.90),
+        )
+    };
+    if fill.a > 0.0 || border.a > 0.0 {
+        draw_rounded_card(c, rect, 7.0, fill, border, 1.0)?;
+    }
+    let weight = if active {
+        FontWeight::Bold
+    } else {
+        FontWeight::Medium
+    };
+    if let Some(ic) = icon {
+        let tw = c.measure_text(label, 11.1, weight);
+        let icon_w = 12.0;
+        let gap = 5.0;
+        let start_x = rect.x + ((rect.w - (icon_w + gap + tw)).max(6.0)) * 0.5;
+        draw_vector_icon(
+            c,
+            RectF {
+                x: start_x,
+                y: rect.y + (rect.h - 12.0) * 0.5,
+                w: 12.0,
+                h: 12.0,
+            },
+            ic,
+            fg,
+        )?;
+        draw_text_nowrap(
+            c,
+            label,
+            RectF {
+                x: start_x + icon_w + gap,
+                y: rect.y,
+                w: (rect.x + rect.w - 4.0 - (start_x + icon_w + gap)).max(20.0),
+                h: rect.h,
+            },
+            11.1,
+            weight,
+            fg,
+            TextAlign::Leading,
+        )
+    } else {
+        draw_text_nowrap(
+            c,
+            label,
+            RectF {
+                x: rect.x + 6.0,
+                y: rect.y,
+                w: (rect.w - 12.0).max(16.0),
+                h: rect.h,
+            },
+            11.4,
+            weight,
+            fg,
+            TextAlign::Center,
+        )
+    }
+}
+
 pub(super) fn draw_segment_button_icon(
     c: &mut dyn CanvasBackend,
     rect_opt: Option<RectF>,

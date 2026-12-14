@@ -296,6 +296,7 @@ pub(super) fn draw_neutral_segment_button(
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_guard_tab_pill_icon(
     dc: &ID2D1DeviceContext,
     factory: Option<&ID2D1Factory1>,
