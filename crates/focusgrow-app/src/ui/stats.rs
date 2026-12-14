@@ -689,8 +689,8 @@ pub(super) fn draw_stats_modal(
             let ico_s = 20.0;
             let ico_r = RectF { x: row_card.x + 12.0, y: row_card.y + 7.0, w: ico_s, h: ico_s };
             if !draw_app_icon(app.exe_name, ico_r)? {
-                let (tile_bg, tile_border) = app_monogram_color(app.exe_name);
-                draw_rounded_card(c, ico_r, 5.0, tile_bg, tile_border, 1.0)?;
+                let (c_bg, c_border) = app_monogram_color(app.exe_name);
+                draw_rounded_card(c, ico_r, 5.0, c_bg, c_border, 1.0)?;
                 let initial = app.exe_name.chars().find(|c| c.is_alphanumeric()).unwrap_or('A').to_ascii_uppercase().to_string();
                 draw_text_nowrap(
         c,

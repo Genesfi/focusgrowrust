@@ -1,11 +1,12 @@
 use anyhow::Result;
+use focusgrow_core::{FocusTimer, SessionPhase};
 use focusgrow_gfx::{
     CanvasBackend, Color, FontWeight, Point, Rect, StrokeStyle, TextAlign, TextStyle,
 };
 
 use super::canvas_icons::draw_vector_icon;
 use super::icons::VectorIcon;
-use super::types::{ControlId, RectF};
+use super::types::{ControlId, RectF, RenderView};
 
 #[inline]
 pub(super) fn to_rect(r: RectF) -> Rect {
@@ -801,6 +802,33 @@ pub(super) fn draw_accent_stepper_row(
     Ok(())
 }
 
+pub(super) fn draw_icon_circle_button(
+    c: &mut dyn CanvasBackend,
+    rect_opt: Option<RectF>,
+    icon: VectorIcon,
+    fill: Color,
+    border: Color,
+    fg: Color,
+    hovered: bool,
+) -> Result<()> {
+    let Some(rect) = rect_opt else {
+        return Ok(());
+    };
+    let actual_fill = if hovered {
+        Color {
+            r: (fill.r + 0.08).min(1.0),
+            g: (fill.g + 0.08).min(1.0),
+            b: (fill.b + 0.08).min(1.0),
+            a: (fill.a + 0.10).min(1.0),
+        }
+    } else {
+        fill
+    };
+    let radius = rect.w.min(rect.h) * 0.5;
+    draw_rounded_card(c, rect, radius, actual_fill, border, if border.a > 0.0 { 1.0 } else { 0.0 })?;
+    draw_vector_icon(c, rect, icon, fg)
+}
+
 pub(super) fn draw_progress_arc(
     c: &mut dyn CanvasBackend,
     cx: f32,
@@ -868,5 +896,81 @@ mod tests {
             .unwrap();
 
         assert!(canvas.as_rgba_bytes().iter().any(|&b| b > 30));
+    }
+}
+
+pub(super) fn format_timer_subtitle(view: &RenderView<'_>) -> String {
+    match view.config.timer_subtitle_mode.as_str() {
+        "finishtime" => {
+            let left = view.timer.total_periods().saturating_sub(view.timer.current_period());
+            if left > 0 {
+                let s = if left == 1 { "" } else { "s" };
+                format!("Ends at {} • {} period{} left", view.ends_at_text, left, s)
+            } else {
+                format!("Ends at {} • Final period", view.ends_at_text)
+            }
+        }
+        "totalrem" => {
+            let total_str = FocusTimer::formatted_total_duration(view.timer.total_remaining_sec());
+            format!("{total_str} total remaining")
+        }
+        _ => {
+            let rem_sec = view.timer.remaining_sec();
+            let cur = view.timer.current_period();
+            let tot = view.timer.total_periods();
+            match view.timer.phase() {
+                SessionPhase::Resting => {
+                    if rem_sec <= 60 && rem_sec > 0 {
+                        format!("Break ends in {rem_sec}s")
+                    } else {
+                        let m = rem_sec.div_ceil(60);
+                        let s = if m == 1 { "" } else { "s" };
+                        format!("Break ends in {m} min{s}")
+                    }
+                }
+                SessionPhase::Focusing => {
+                    let has_more_breaks = cur < tot && !view.config.skip_breaks;
+                    if has_more_breaks {
+                        if rem_sec <= 600 {
+                            if rem_sec <= 60 && rem_sec > 0 {
+                                format!("Break in {rem_sec}s")
+                            } else {
+                                let m = rem_sec.div_ceil(60);
+                                let s = if m == 1 { "" } else { "s" };
+                                format!("Break in {m} min{s}")
+                            }
+                        } else if view.config.is_health_mode {
+                            "Posture Guard active".to_string()
+                        } else {
+                            "Stay focused".to_string()
+                        }
+                    } else if view.config.skip_breaks && cur < tot {
+                        if rem_sec <= 600 {
+                            if rem_sec <= 60 && rem_sec > 0 {
+                                format!("Next period in {rem_sec}s")
+                            } else {
+                                let m = rem_sec.div_ceil(60);
+                                let s = if m == 1 { "" } else { "s" };
+                                format!("Next period in {m} min{s}")
+                            }
+                        } else {
+                            format!("Continuous focus ({cur}/{tot})")
+                        }
+                    } else if rem_sec <= 600 {
+                        if rem_sec <= 60 && rem_sec > 0 {
+                            format!("Final stretch ({rem_sec}s)")
+                        } else {
+                            let m = rem_sec.div_ceil(60);
+                            format!("Final period ({m}m left)")
+                        }
+                    } else if view.config.is_health_mode {
+                        "Final posture interval".to_string()
+                    } else {
+                        "Final focus period".to_string()
+                    }
+                }
+                SessionPhase::Idle => "Focus session".to_string(),
+            }
+        }
     }
 }

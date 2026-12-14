@@ -1,5 +1,4 @@
 use anyhow::Result;
-use focusgrow_core::{FocusTimer, SessionPhase};
 use focusgrow_gfx::dcomp::{
     create_text_format, create_text_format_single_line, hex_color, rgba,
 };
@@ -22,7 +21,7 @@ use windows::Win32::Graphics::DirectWrite::{
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::icons::{draw_vector_icon, VectorIcon};
-use super::types::{ControlId, RectF, RenderView};
+use super::types::{ControlId, RectF};
 
 pub(super) fn pt(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
@@ -549,81 +548,7 @@ pub(super) fn format_completed_value(mins: u32, fmt: &str) -> String {
     }
 }
 
-pub(super) fn format_timer_subtitle(view: &RenderView<'_>) -> String {
-    match view.config.timer_subtitle_mode.as_str() {
-        "finishtime" => {
-            let left = view.timer.total_periods().saturating_sub(view.timer.current_period());
-            if left > 0 {
-                let s = if left == 1 { "" } else { "s" };
-                format!("Ends at {} • {} period{} left", view.ends_at_text, left, s)
-            } else {
-                format!("Ends at {} • Final period", view.ends_at_text)
-            }
-        }
-        "totalrem" => {
-            let total_str = FocusTimer::formatted_total_duration(view.timer.total_remaining_sec());
-            format!("{total_str} total remaining")
-        }
-        _ => {
-            let rem_sec = view.timer.remaining_sec();
-            let cur = view.timer.current_period();
-            let tot = view.timer.total_periods();
-            match view.timer.phase() {
-                SessionPhase::Resting => {
-                    if rem_sec <= 60 && rem_sec > 0 {
-                        format!("Break ends in {rem_sec}s")
-                    } else {
-                        let m = rem_sec.div_ceil(60);
-                        let s = if m == 1 { "" } else { "s" };
-                        format!("Break ends in {m} min{s}")
-                    }
-                }
-                SessionPhase::Focusing => {
-                    let has_more_breaks = cur < tot && !view.config.skip_breaks;
-                    if has_more_breaks {
-                        if rem_sec <= 600 {
-                            if rem_sec <= 60 && rem_sec > 0 {
-                                format!("Break in {rem_sec}s")
-                            } else {
-                                let m = rem_sec.div_ceil(60);
-                                let s = if m == 1 { "" } else { "s" };
-                                format!("Break in {m} min{s}")
-                            }
-                        } else if view.config.is_health_mode {
-                            "Posture Guard active".to_string()
-                        } else {
-                            "Stay focused".to_string()
-                        }
-                    } else if view.config.skip_breaks && cur < tot {
-                        if rem_sec <= 600 {
-                            if rem_sec <= 60 && rem_sec > 0 {
-                                format!("Next period in {rem_sec}s")
-                            } else {
-                                let m = rem_sec.div_ceil(60);
-                                let s = if m == 1 { "" } else { "s" };
-                                format!("Next period in {m} min{s}")
-                            }
-                        } else {
-                            format!("Continuous focus ({cur}/{tot})")
-                        }
-                    } else if rem_sec <= 600 {
-                        if rem_sec <= 60 && rem_sec > 0 {
-                            format!("Final stretch ({rem_sec}s)")
-                        } else {
-                            let m = rem_sec.div_ceil(60);
-                            format!("Final period ({m}m left)")
-                        }
-                    } else if view.config.is_health_mode {
-                        "Final posture interval".to_string()
-                    } else {
-                        "Final focus period".to_string()
-                    }
-                }
-                SessionPhase::Idle => "Focus session".to_string(),
-            }
-        }
-    }
-}
+pub(super) use super::canvas_primitives::format_timer_subtitle;
 
 #[allow(dead_code)]
 pub(super) fn draw_toggle_chip(
@@ -768,6 +693,7 @@ pub(super) fn draw_text_shadow_nowrap(
     draw_text_with_fmt(dc, &fmt, text, rect, color)
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_text_outlined_fmt(
     dc: &ID2D1DeviceContext,
     fmt: &windows::Win32::Graphics::DirectWrite::IDWriteTextFormat,
@@ -788,6 +714,7 @@ pub(super) fn draw_text_outlined_fmt(
     draw_text_with_fmt(dc, fmt, text, rect, color)
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_text_outline(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
@@ -802,6 +729,7 @@ pub(super) fn draw_text_outline(
     draw_text_outlined_fmt(dc, &fmt, text, rect, color)
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_text_outline_wrap(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,

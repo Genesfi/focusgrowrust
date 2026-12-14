@@ -11,6 +11,7 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 
 use super::ambient_mixer::draw_ambient_mixer_modal;
+use super::d2d_hooks::render_timer_media_hook_d2d;
 use super::guard_panel::draw_right_guard_card;
 use super::icons::{
     draw_rotated_pill_fx, draw_rotated_vector_icon, draw_vector_button, draw_vector_icon,
@@ -73,7 +74,16 @@ pub(super) fn render_dashboard_ui(
     // Left Card
     if let Some(left) = layout.left_card_rect {
         draw_rounded_card(dc, left, 12.0, rgba(36, 36, 38, 0.96), rgba(255, 255, 255, 0.08), 1.0)?;
-        draw_backdrop_media(dc, factory, left, 12.0, layout, view, false)?;
+        let mut canvas = D2DCanvas::new(dc, factory, dwrite, left.x + left.w, left.y + left.h);
+        draw_backdrop_media(
+            &mut canvas,
+            &|h| render_timer_media_hook_d2d(dc, factory, view, h),
+            left,
+            12.0,
+            layout,
+            view,
+            false,
+        )?;
         draw_left_focus_card(dc, factory, dwrite, left, layout, view)?;
     }
 
@@ -333,7 +343,8 @@ fn draw_left_focus_card(
 
         let ticker_reserve = if let Some(track) = view.track {
             let pill = RectF { x: lx, y: mode_track.y + 84.0, w: lw, h: 28.0 };
-            draw_music_ticker_pill(dc, factory, dwrite, pill, layout, view, track)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, pill.x + pill.w, pill.y + pill.h);
+            draw_music_ticker_pill(&mut canvas, pill, layout, view, track)?;
             36.0
         } else {
             0.0
@@ -617,7 +628,14 @@ fn draw_left_focus_card(
             )?;
         }
     } else {
-        draw_focus_ring(dc, factory, dwrite, layout, view, false)?;
+        let mut canvas = D2DCanvas::new(dc, factory, dwrite, left.x + left.w, left.y + left.h);
+        draw_focus_ring(
+            &mut canvas,
+            &|h| render_timer_media_hook_d2d(dc, factory, view, h),
+            layout,
+            view,
+            false,
+        )?;
 
         let play_icon = if view.timer.is_running() { VectorIcon::PauseBars } else { VectorIcon::PlayTri };
         draw_icon_circle_button(
@@ -671,7 +689,8 @@ fn draw_left_focus_card(
                 w: (left.w - 24.0).max(140.0),
                 h: 28.0,
             };
-            draw_music_ticker_pill(dc, factory, dwrite, pill, layout, view, track)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, pill.x + pill.w, pill.y + pill.h);
+            draw_music_ticker_pill(&mut canvas, pill, layout, view, track)?;
         }
     }
 

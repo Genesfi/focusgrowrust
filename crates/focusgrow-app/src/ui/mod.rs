@@ -3,6 +3,7 @@ mod ambient_mixer;
 mod canvas_icons;
 #[allow(dead_code)]
 mod canvas_primitives;
+mod d2d_hooks;
 mod dashboard;
 mod guard_panel;
 mod icons;
@@ -21,9 +22,12 @@ mod tests;
 
 use anyhow::Result;
 use focusgrow_core::PipStyle;
+use focusgrow_gfx::D2DCanvas;
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::{ID2D1DeviceContext, ID2D1Factory1};
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
+
+use d2d_hooks::render_pip_media_hook_d2d;
 
 pub use guard_panel::build_site_entries;
 pub use layout::{blocked_apps_capacity, compute_layout};
@@ -90,10 +94,12 @@ pub fn render_ui(
     }
 
     if view.config.pip_mode {
+        let mut canvas = D2DCanvas::new(dc, factory, dwrite, w, h);
+        let hook = |h| render_pip_media_hook_d2d(dc, factory, view, h);
         if view.config.pip_style == PipStyle::Capsule {
-            render_pip_capsule_ui(dc, factory, dwrite, &layout, view)?;
+            render_pip_capsule_ui(&mut canvas, &hook, &layout, view)?;
         } else {
-            render_pip_ui(dc, factory, dwrite, &layout, view)?;
+            render_pip_ui(&mut canvas, &hook, &layout, view)?;
         }
     } else {
         render_dashboard_ui(dc, factory, dwrite, &layout, view)?;

@@ -496,6 +496,34 @@ pub(super) fn draw_vector_icon(
                 )?;
             }
         }
+        VectorIcon::CapsulePill => {
+            let pw = (r * 2.15).max(8.0);
+            let ph = (r * 1.15).max(4.5);
+            c.stroke_rounded_rect(
+                Rect::new(cx - pw * 0.5, cy - ph * 0.5, pw, ph),
+                ph * 0.5,
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+            c.fill_circle(Point::new(cx - pw * 0.22, cy), 1.2, color)?;
+        }
+        VectorIcon::PopOut => {
+            let bx = cx - r * 0.94;
+            let by = cy - r * 0.94;
+            let bw = r * 1.88;
+            c.stroke_rounded_rect(
+                Rect::new(bx, by, bw, bw),
+                1.6,
+                color,
+                StrokeStyle::round(1.3),
+            )?;
+            c.draw_line(
+                Point::new(cx - r * 0.1, cy + r * 0.1),
+                Point::new(cx + r * 0.9, cy - r * 0.9),
+                color,
+                StrokeStyle::round(1.35),
+            )?;
+        }
         VectorIcon::Person => {
             let rad = (r * 1.05).max(4.6);
             c.stroke_circle(
