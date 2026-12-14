@@ -4,32 +4,16 @@ use focusgrow_core::stats::{
     weekday_index, weekday_short,
 };
 use focusgrow_core::DailyStats;
-use focusgrow_gfx::dcomp::{hex_color, rgba};
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW,
-    D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
-};
-use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1Factory1, ID2D1PathGeometry1, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-    D2D1_ELLIPSE, D2D1_INTERPOLATION_MODE_LINEAR,
-};
-use windows::Win32::Graphics::DirectWrite::{
-    IDWriteFactory, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-    DWRITE_TEXT_ALIGNMENT_TRAILING,
-};
-use windows_numerics::Vector2;
+use focusgrow_gfx::{CanvasBackend, Color, FontWeight, PathSegment, Point, StrokeStyle, TextAlign};
 
+use super::canvas_icons::{draw_vector_icon, draw_vector_pill};
+use super::canvas_primitives::{
+    draw_rounded_card, draw_segment_button, draw_subtle_button, draw_text_nowrap, to_rect,
+};
 use super::guard_panel::app_monogram_color;
-use super::icons::{draw_vector_icon, draw_vector_pill, VectorIcon};
+use super::icons::VectorIcon;
 use super::layout::find_hit;
-use super::primitives::{
-    contrast_fg, draw_rounded_card, draw_segment_button,
-    draw_subtle_button, draw_text_nowrap, measure_text_width,
-    pt,
-};
 use super::types::{ControlId, RectF, RenderView, StatsPeriod, UiLayout};
-
 pub fn period_app_breakdown(
     stats: &DailyStats,
     today_date: &str,
@@ -63,11 +47,11 @@ pub(super) fn format_secs_compact(secs: u32) -> String {
     }
 }
 
-pub(super) fn evaluate_chronotype(hourly_mins: &[u32; 24], peak_hour: usize, total_mins: u32) -> (&'static str, D2D1_COLOR_F, String) {
+pub(super) fn evaluate_chronotype(hourly_mins: &[u32; 24], peak_hour: usize, total_mins: u32) -> (&'static str, Color, String) {
     if total_mins == 0 {
         return (
             "Awaiting Data",
-            rgba(165, 170, 184, 0.9),
+            Color::rgba(165, 170, 184, 0.9),
             "Start focus sessions throughout the day to calculate your peak productivity curve.".to_string(),
         );
     }
@@ -82,89 +66,80 @@ pub(super) fn evaluate_chronotype(hourly_mins: &[u32; 24], peak_hour: usize, tot
     if total_mins >= 240 && solid_morn && (solid_aft || solid_night) {
         (
             "All-Day Focus Titan",
-            rgba(251, 191, 36, 0.98),
+            Color::rgba(251, 191, 36, 0.98),
             format!("Marathon deep worker maintaining endurance from morning into evening, peaking around {:02}:00 — {:02}:00.", peak_hour, p_end),
         )
     } else if (5..12).contains(&peak_hour) {
         (
             "Early Bird Champion",
-            rgba(251, 191, 36, 0.98),
+            Color::rgba(251, 191, 36, 0.98),
             format!("Prime focus peaks during fresh morning hours ({:02}:00 — {:02}:00).", peak_hour, p_end),
         )
     } else if (12..18).contains(&peak_hour) {
         (
             "Afternoon Flow Master",
-            rgba(245, 158, 11, 0.98),
+            Color::rgba(245, 158, 11, 0.98),
             format!("Unlocks strongest deep work momentum during afternoon hours ({:02}:00 — {:02}:00).", peak_hour, p_end),
         )
     } else if (18..=23).contains(&peak_hour) {
         (
             "Night Owl Coder",
-            rgba(192, 132, 252, 0.98),
+            Color::rgba(192, 132, 252, 0.98),
             format!("Achieves effortless flow state in late evenings and night hours ({:02}:00 — {:02}:00).", peak_hour, p_end),
         )
     } else {
         (
             "Midnight Hacker",
-            rgba(167, 139, 250, 0.98),
+            Color::rgba(167, 139, 250, 0.98),
             format!("Late night specialist thriving in zero-distraction quiet hours ({:02}:00 — {:02}:00).", peak_hour, p_end),
         )
     }
 }
 
 pub(super) fn draw_stats_modal(
-    dc: &ID2D1DeviceContext,
-    factory: &ID2D1Factory1,
-    dwrite: &IDWriteFactory,
+    c: &mut dyn CanvasBackend,
+    draw_app_icon: &dyn Fn(&str, RectF) -> Result<bool>,
     card: RectF,
     mr: RectF,
     layout: &UiLayout,
     view: &RenderView<'_>,
 ) -> Result<()> {
-    draw_rounded_card(dc, card, layout.card_radius, rgba(8, 8, 12, 0.72), rgba(0, 0, 0, 0.0), 0.0)?;
-    draw_rounded_card(dc, mr, 14.0, rgba(24, 24, 28, 0.99), rgba(255, 255, 255, 0.12), 1.0)?;
+    draw_rounded_card(c, card, layout.card_radius, Color::rgba(8, 8, 12, 0.72), Color::rgba(0, 0, 0, 0.0), 0.0)?;
+    draw_rounded_card(c, mr, 14.0, Color::rgba(24, 24, 28, 0.99), Color::rgba(255, 255, 255, 0.12), 1.0)?;
 
     let accent = view.effective_accent;
-    draw_vector_icon(
-        dc,
-        None,
-        RectF { x: mr.x + 18.0, y: mr.y + 15.0, w: 18.0, h: 18.0 },
-        VectorIcon::BarChart,
-        hex_color(accent, 0.98),
-    )?;
+    draw_vector_icon(c, RectF { x: mr.x + 18.0, y: mr.y + 15.0, w: 18.0, h: 18.0 }, VectorIcon::BarChart, Color::from_hex(accent, 0.98))?;
     draw_text_nowrap(
-        dc,
-        dwrite,
+        c,
         "Focus Statistics & App Usage Analytics",
         RectF { x: mr.x + 42.0, y: mr.y + 12.0, w: mr.w - 200.0, h: 22.0 },
         14.5,
-        DWRITE_FONT_WEIGHT_BOLD,
-        rgba(248, 248, 252, 0.98),
-        DWRITE_TEXT_ALIGNMENT_LEADING,
+        FontWeight::Bold,
+        Color::rgba(248, 248, 252, 0.98),
+        TextAlign::Leading,
     )?;
     if let Some(share_r) = find_hit(layout, ControlId::BtnOpenShareCard) {
         let share_hov = view.hovered == Some(ControlId::BtnOpenShareCard);
         draw_rounded_card(
-            dc,
+        c,
             share_r,
             8.0,
-            if share_hov { hex_color(accent, 0.24) } else { hex_color(accent, 0.14) },
-            hex_color(accent, if share_hov { 0.85 } else { 0.50 }),
+            if share_hov { Color::from_hex(accent, 0.24) } else { Color::from_hex(accent, 0.14) },
+            Color::from_hex(accent, if share_hov { 0.85 } else { 0.50 }),
             1.0,
         )?;
         draw_text_nowrap(
-            dc,
-            dwrite,
+        c,
             "Share Card",
             share_r,
             10.5,
-            DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            rgba(242, 248, 255, 0.98),
-            DWRITE_TEXT_ALIGNMENT_CENTER,
+            FontWeight::SemiBold,
+            Color::rgba(242, 248, 255, 0.98),
+            TextAlign::Center,
         )?;
     }
     draw_vector_pill(
-        dc,
+        c,
         find_hit(layout, ControlId::BtnCloseModal),
         VectorIcon::Close,
         view.hovered == Some(ControlId::BtnCloseModal),
@@ -173,7 +148,7 @@ pub(super) fn draw_stats_modal(
     )?;
 
     let tab_bar = RectF { x: mr.x + 18.0, y: mr.y + 52.0, w: mr.w - 36.0, h: 32.0 };
-    draw_rounded_card(dc, tab_bar, 9.0, rgba(30, 30, 36, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
+    draw_rounded_card(c, tab_bar, 9.0, Color::rgba(30, 30, 36, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
     for p in [
         StatsPeriod::Today,
         StatsPeriod::Yesterday,
@@ -183,8 +158,7 @@ pub(super) fn draw_stats_modal(
     ] {
         let id = ControlId::BtnStatsPeriod(p);
         draw_segment_button(
-            dc,
-            dwrite,
+        c,
             find_hit(layout, id),
             p.label(),
             view.stats_period == p,
@@ -196,9 +170,7 @@ pub(super) fn draw_stats_modal(
     let Some(mc) = layout.modal_body_rect else {
         return Ok(());
     };
-    unsafe {
-        dc.PushAxisAlignedClip(&mc.to_d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    }
+    c.push_clip_rect(to_rect(mc));
 
     let w = (mc.w - 10.0).max(240.0);
     let y0 = mc.y - view.settings_scroll;
@@ -243,11 +215,11 @@ pub(super) fn draw_stats_modal(
         100
     };
     let eff_col = if eff_pct >= 80 {
-        rgba(52, 211, 153, 0.98)
+        Color::rgba(52, 211, 153, 0.98)
     } else if eff_pct >= 50 {
-        rgba(96, 205, 255, 0.98)
+        Color::rgba(96, 205, 255, 0.98)
     } else {
-        rgba(248, 113, 113, 0.98)
+        Color::rgba(248, 113, 113, 0.98)
     };
     let (win_title, win_val, win_sub) = if matches!(view.stats_period, StatsPeriod::Today | StatsPeriod::Yesterday) {
         let wv = view
@@ -287,10 +259,10 @@ pub(super) fn draw_stats_modal(
         format!("{}m", period_focus_mins)
     };
     let kpis = [
-        ("TOTAL FOCUS", focus_label, "Active duration".to_string(), rgba(244, 244, 250, 0.98)),
+        ("TOTAL FOCUS", focus_label, "Active duration".to_string(), Color::rgba(244, 244, 250, 0.98)),
         ("EFFICIENCY", format!("{eff_pct}%"), "Productivity".to_string(), eff_col),
-        ("GOAL PROGRESS", format!("{goal_pct}%"), format!("Target: {} hr", target_goal_mins / 60), rgba(244, 244, 250, 0.98)),
-        (win_title, win_val, win_sub, hex_color(accent, 0.98)),
+        ("GOAL PROGRESS", format!("{goal_pct}%"), format!("Target: {} hr", target_goal_mins / 60), Color::rgba(244, 244, 250, 0.98)),
+        (win_title, win_val, win_sub, Color::from_hex(accent, 0.98)),
         (
             "FOCUS STREAK",
             format!("{} Days", view.streak_days),
@@ -307,19 +279,19 @@ pub(super) fn draw_stats_modal(
                     focusgrow_core::DailyStats::STREAK_FREEZE_EARN_DAYS
                 )
             },
-            rgba(244, 244, 250, 0.98),
+            Color::rgba(244, 244, 250, 0.98),
         ),
         (
             "POSTURE STREAK",
             format!("{} Days", view.stats.health_streak_days),
             format!("Posture habit ({stands_done}/{stands_goal})"),
-            rgba(52, 211, 153, 0.98),
+            Color::rgba(52, 211, 153, 0.98),
         ),
         (
             "DISTRACTIONS",
             format!("{period_ignored}x"),
             "Ignored Nudges".to_string(),
-            if period_ignored == 0 { rgba(52, 211, 153, 0.98) } else { rgba(251, 146, 60, 0.98) },
+            if period_ignored == 0 { Color::rgba(52, 211, 153, 0.98) } else { Color::rgba(251, 146, 60, 0.98) },
         ),
     ];
 
@@ -334,53 +306,51 @@ pub(super) fn draw_stats_modal(
             w: kpi_w,
             h: kpi_h,
         };
-        draw_rounded_card(dc, kr, 8.0, rgba(32, 32, 37, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
-        draw_text_nowrap(dc, dwrite, title, RectF { x: kr.x + 4.0, y: kr.y + 7.0, w: kr.w - 8.0, h: 12.0 }, 7.6, DWRITE_FONT_WEIGHT_SEMI_BOLD, rgba(142, 146, 160, 0.92), DWRITE_TEXT_ALIGNMENT_CENTER)?;
+        draw_rounded_card(c, kr, 8.0, Color::rgba(32, 32, 37, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
+        draw_text_nowrap(c, title, RectF { x: kr.x + 4.0, y: kr.y + 7.0, w: kr.w - 8.0, h: 12.0 }, 7.6, FontWeight::SemiBold, Color::rgba(142, 146, 160, 0.92), TextAlign::Center)?;
         draw_text_nowrap(
-            dc,
-            dwrite,
+        c,
             val,
             RectF { x: kr.x + 4.0, y: kr.y + 22.0, w: kr.w - 8.0, h: 24.0 },
             if idx == 3 && val.len() > 11 { 9.2 } else { 14.5 },
-            DWRITE_FONT_WEIGHT_BOLD,
+            FontWeight::Bold,
             *val_col,
-            DWRITE_TEXT_ALIGNMENT_CENTER,
+            TextAlign::Center,
         )?;
-        draw_text_nowrap(dc, dwrite, sub, RectF { x: kr.x + 4.0, y: kr.y + 48.0, w: kr.w - 8.0, h: 13.0 }, 8.0, DWRITE_FONT_WEIGHT_NORMAL, rgba(142, 146, 160, 0.85), DWRITE_TEXT_ALIGNMENT_CENTER)?;
+        draw_text_nowrap(c, sub, RectF { x: kr.x + 4.0, y: kr.y + 48.0, w: kr.w - 8.0, h: 13.0 }, 8.0, FontWeight::Normal, Color::rgba(142, 146, 160, 0.85), TextAlign::Center)?;
     }
 
     // 2. Goal Progress Card
     let y1 = y0 + kpi_h + 10.0;
     let goal_card = RectF { x: mc.x, y: y1, w, h: 62.0 };
-    draw_rounded_card(dc, goal_card, 8.0, rgba(32, 32, 37, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
-    draw_text_nowrap(dc, dwrite, "Goal Progress", RectF { x: goal_card.x + 14.0, y: goal_card.y + 8.0, w: 180.0, h: 16.0 }, 11.2, DWRITE_FONT_WEIGHT_SEMI_BOLD, rgba(242, 242, 248, 0.96), DWRITE_TEXT_ALIGNMENT_LEADING)?;
+    draw_rounded_card(c, goal_card, 8.0, Color::rgba(32, 32, 37, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
+    draw_text_nowrap(c, "Goal Progress", RectF { x: goal_card.x + 14.0, y: goal_card.y + 8.0, w: 180.0, h: 16.0 }, 11.2, FontWeight::SemiBold, Color::rgba(242, 242, 248, 0.96), TextAlign::Leading)?;
     draw_text_nowrap(
-        dc,
-        dwrite,
+        c,
         &format!("{:.1} hrs ({})", target_goal_mins as f32 / 60.0, view.stats_period.label().to_lowercase()),
         RectF { x: goal_card.x + goal_card.w - 190.0, y: goal_card.y + 8.0, w: 176.0, h: 16.0 },
         10.2,
-        DWRITE_FONT_WEIGHT_SEMI_BOLD,
-        rgba(232, 232, 240, 0.94),
-        DWRITE_TEXT_ALIGNMENT_TRAILING,
+        FontWeight::SemiBold,
+        Color::rgba(232, 232, 240, 0.94),
+        TextAlign::Trailing,
     )?;
     let bar_bg = RectF { x: goal_card.x + 14.0, y: goal_card.y + 29.0, w: goal_card.w - 28.0, h: 7.0 };
-    draw_rounded_card(dc, bar_bg, 3.5, rgba(48, 48, 56, 0.92), rgba(255, 255, 255, 0.05), 0.5)?;
+    draw_rounded_card(c, bar_bg, 3.5, Color::rgba(48, 48, 56, 0.92), Color::rgba(255, 255, 255, 0.05), 0.5)?;
     let fill_w = (bar_bg.w * (period_focus_mins as f32 / target_goal_mins.max(1) as f32).clamp(0.0, 1.0)).max(6.0);
-    draw_rounded_card(dc, RectF { x: bar_bg.x, y: bar_bg.y, w: fill_w, h: bar_bg.h }, 3.5, hex_color(accent, 0.96), rgba(0, 0, 0, 0.0), 0.0)?;
+    draw_rounded_card(c, RectF { x: bar_bg.x, y: bar_bg.y, w: fill_w, h: bar_bg.h }, 3.5, Color::from_hex(accent, 0.96), Color::rgba(0, 0, 0, 0.0), 0.0)?;
     let rem_mins = target_goal_mins.saturating_sub(period_focus_mins);
     let rem_str = if rem_mins > 0 {
         format!("{:.1} hrs remaining", rem_mins as f32 / 60.0)
     } else {
         "Goal Met!".to_string()
     };
-    draw_text_nowrap(dc, dwrite, &rem_str, RectF { x: goal_card.x + goal_card.w - 170.0, y: goal_card.y + 40.0, w: 156.0, h: 15.0 }, 9.4, DWRITE_FONT_WEIGHT_NORMAL, rgba(162, 166, 180, 0.90), DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+    draw_text_nowrap(c, &rem_str, RectF { x: goal_card.x + goal_card.w - 170.0, y: goal_card.y + 40.0, w: 156.0, h: 15.0 }, 9.4, FontWeight::Normal, Color::rgba(162, 166, 180, 0.90), TextAlign::Trailing)?;
 
     // 3. 7-Day Activity Trend Bar Chart (dark track containers + bottom fill bars matching analytics_heatmap.png)
     let y2 = y1 + 62.0 + 12.0;
-    draw_text_nowrap(dc, dwrite, "7-Day Activity Trend", RectF { x: mc.x + 2.0, y: y2, w: 200.0, h: 18.0 }, 11.8, DWRITE_FONT_WEIGHT_SEMI_BOLD, rgba(242, 242, 248, 0.96), DWRITE_TEXT_ALIGNMENT_LEADING)?;
+    draw_text_nowrap(c, "7-Day Activity Trend", RectF { x: mc.x + 2.0, y: y2, w: 200.0, h: 18.0 }, 11.8, FontWeight::SemiBold, Color::rgba(242, 242, 248, 0.96), TextAlign::Leading)?;
     let trend_card = RectF { x: mc.x, y: y2 + 24.0, w, h: 134.0 };
-    draw_rounded_card(dc, trend_card, 8.0, rgba(30, 30, 34, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
+    draw_rounded_card(c, trend_card, 8.0, Color::rgba(30, 30, 34, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
 
     let mut week_days = Vec::with_capacity(7);
     let mut cd = view.today_date.to_string();
@@ -399,34 +369,32 @@ pub(super) fn draw_stats_modal(
     for (idx, (date_s, mins)) in week_days.iter().enumerate() {
         let sx = slot_area_x + (slot_w + slot_gap) * idx as f32;
         let track_r = RectF { x: sx, y: bar_top, w: slot_w, h: bar_h_max };
-        draw_rounded_card(dc, track_r, 5.0, rgba(44, 44, 49, 0.72), rgba(0, 0, 0, 0.0), 0.0)?;
+        draw_rounded_card(c, track_r, 5.0, Color::rgba(44, 44, 49, 0.72), Color::rgba(0, 0, 0, 0.0), 0.0)?;
         if *mins > 0 {
             let bh = ((*mins as f32 / max_bar_mins) * bar_h_max).max(16.0);
             let by = bar_top + bar_h_max - bh;
             let met = DailyStats::is_goal_met_with_tolerance(*mins, goal_mins);
-            let bar_col = if met { hex_color(accent, 0.96) } else { rgba(110, 114, 126, 0.88) };
-            draw_rounded_card(dc, RectF { x: sx, y: by, w: slot_w, h: bh }, 5.0, bar_col, rgba(0, 0, 0, 0.0), 0.0)?;
+            let bar_col = if met { Color::from_hex(accent, 0.96) } else { Color::rgba(110, 114, 126, 0.88) };
+            draw_rounded_card(c, RectF { x: sx, y: by, w: slot_w, h: bh }, 5.0, bar_col, Color::rgba(0, 0, 0, 0.0), 0.0)?;
             draw_text_nowrap(
-                dc,
-                dwrite,
+        c,
                 &format!("{mins}m"),
                 RectF { x: sx + 2.0, y: by + 2.0, w: slot_w - 4.0, h: 15.0 },
                 8.8,
-                DWRITE_FONT_WEIGHT_BOLD,
-                contrast_fg(if met { accent } else { "#6E727E" }),
-                DWRITE_TEXT_ALIGNMENT_CENTER,
+                FontWeight::Bold,
+                Color::contrast_fg(if met { accent } else { "#6E727E" }),
+                TextAlign::Center,
             )?;
         }
         let lbl = if idx == 6 { "Today" } else { weekday_short(date_s) };
         draw_text_nowrap(
-            dc,
-            dwrite,
+        c,
             lbl,
             RectF { x: sx, y: bar_top + bar_h_max + 5.0, w: slot_w, h: 15.0 },
             9.2,
-            DWRITE_FONT_WEIGHT_MEDIUM,
-            rgba(160, 165, 178, 0.92),
-            DWRITE_TEXT_ALIGNMENT_CENTER,
+            FontWeight::Medium,
+            Color::rgba(160, 165, 178, 0.92),
+            TextAlign::Center,
         )?;
     }
 
@@ -460,8 +428,7 @@ pub(super) fn draw_stats_modal(
     let start_date_str = cell_dates.first().cloned().unwrap_or_default();
 
     draw_text_nowrap(
-        dc,
-        dwrite,
+        c,
         &format!(
             "{:.1} hours focused in 34 weeks ({} active days)",
             heat_total_mins as f32 / 60.0,
@@ -469,25 +436,24 @@ pub(super) fn draw_stats_modal(
         ),
         RectF { x: mc.x + 2.0, y: y3 + 2.0, w: 360.0, h: 18.0 },
         11.2,
-        DWRITE_FONT_WEIGHT_SEMI_BOLD,
-        rgba(242, 242, 248, 0.96),
-        DWRITE_TEXT_ALIGNMENT_LEADING,
+        FontWeight::SemiBold,
+        Color::rgba(242, 242, 248, 0.96),
+        TextAlign::Leading,
     )?;
-    draw_subtle_button(dc, dwrite, find_hit(layout, ControlId::BtnHeatmapPrev), "‹", view.hovered == Some(ControlId::BtnHeatmapPrev))?;
-    draw_subtle_button(dc, dwrite, find_hit(layout, ControlId::BtnHeatmapNext), "›", view.hovered == Some(ControlId::BtnHeatmapNext))?;
+    draw_subtle_button(c, find_hit(layout, ControlId::BtnHeatmapPrev), "‹", view.hovered == Some(ControlId::BtnHeatmapPrev))?;
+    draw_subtle_button(c, find_hit(layout, ControlId::BtnHeatmapNext), "›", view.hovered == Some(ControlId::BtnHeatmapNext))?;
     draw_text_nowrap(
-        dc,
-        dwrite,
+        c,
         &format!("{} — {}", date_month_year(&start_date_str), date_month_year(&end_sat)),
         RectF { x: mc.x + w - 134.0, y: y3 + 2.0, w: 108.0, h: 20.0 },
         9.4,
-        DWRITE_FONT_WEIGHT_MEDIUM,
-        rgba(175, 180, 194, 0.92),
-        DWRITE_TEXT_ALIGNMENT_CENTER,
+        FontWeight::Medium,
+        Color::rgba(175, 180, 194, 0.92),
+        TextAlign::Center,
     )?;
 
     let heat_card = RectF { x: mc.x, y: y3 + 26.0, w, h: 146.0 };
-    draw_rounded_card(dc, heat_card, 8.0, rgba(22, 22, 26, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
+    draw_rounded_card(c, heat_card, 8.0, Color::rgba(22, 22, 26, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
 
     let label_left = 34.0;
     let grid_x0 = heat_card.x + label_left + 8.0;
@@ -500,26 +466,25 @@ pub(super) fn draw_stats_modal(
     let cursor_in_mc = view.cursor_dip.filter(|&(cx, cy)| mc.contains(cx, cy));
     let mut hovered_heat: Option<(String, u32, RectF)> = None;
     let mut last_mon = "";
-    for c in 0..cols {
-        let top_date = &cell_dates[c * 7];
+    for col in 0..cols {
+        let top_date = &cell_dates[col * 7];
         let m_lbl = month_short(top_date);
         if m_lbl != last_mon {
             last_mon = m_lbl;
             draw_text_nowrap(
-                dc,
-                dwrite,
+        c,
                 m_lbl,
-                RectF { x: grid_x0 + c as f32 * col_step, y: heat_card.y + 6.0, w: 32.0, h: 14.0 },
+                RectF { x: grid_x0 + col as f32 * col_step, y: heat_card.y + 6.0, w: 32.0, h: 14.0 },
                 8.6,
-                DWRITE_FONT_WEIGHT_NORMAL,
-                rgba(155, 160, 174, 0.88),
-                DWRITE_TEXT_ALIGNMENT_LEADING,
+                FontWeight::Normal,
+                Color::rgba(155, 160, 174, 0.88),
+                TextAlign::Leading,
             )?;
         }
         for r in 0..7 {
-            let mins = cell_mins[c * 7 + r];
+            let mins = cell_mins[col * 7 + r];
             let cell_r = RectF {
-                x: grid_x0 + c as f32 * col_step,
+                x: grid_x0 + col as f32 * col_step,
                 y: gy0 + r as f32 * row_step,
                 w: cell_s,
                 h: cell_s,
@@ -532,57 +497,56 @@ pub(super) fn draw_stats_modal(
             };
             let is_cell_hov = cursor_in_mc.is_some_and(|(cx, cy)| hit_r.contains(cx, cy));
             if is_cell_hov {
-                hovered_heat = Some((cell_dates[c * 7 + r].clone(), mins, cell_r));
+                hovered_heat = Some((cell_dates[col * 7 + r].clone(), mins, cell_r));
             }
             let fill = if mins == 0 {
-                rgba(42, 42, 48, 0.78)
+                Color::rgba(42, 42, 48, 0.78)
             } else if mins >= goal_mins || mins >= 120 {
-                hex_color(accent, 0.98)
+                Color::from_hex(accent, 0.98)
             } else if mins >= 60 {
-                hex_color(accent, 0.72)
+                Color::from_hex(accent, 0.72)
             } else if mins >= 30 {
-                hex_color(accent, 0.46)
+                Color::from_hex(accent, 0.46)
             } else {
-                hex_color(accent, 0.24)
+                Color::from_hex(accent, 0.24)
             };
             draw_rounded_card(
-                dc,
+        c,
                 cell_r,
                 2.5,
                 fill,
-                if is_cell_hov { rgba(248, 250, 255, 0.92) } else { rgba(255, 255, 255, 0.04) },
+                if is_cell_hov { Color::rgba(248, 250, 255, 0.92) } else { Color::rgba(255, 255, 255, 0.04) },
                 if is_cell_hov { 1.4 } else { 0.5 },
             )?;
         }
     }
     for (r, d_lbl) in [(1, "Mon"), (3, "Wed"), (5, "Fri")] {
         draw_text_nowrap(
-            dc,
-            dwrite,
+        c,
             d_lbl,
             RectF { x: heat_card.x + 10.0, y: gy0 + r as f32 * row_step - 1.0, w: 26.0, h: cell_s + 2.0 },
             8.4,
-            DWRITE_FONT_WEIGHT_NORMAL,
-            rgba(150, 155, 168, 0.86),
-            DWRITE_TEXT_ALIGNMENT_LEADING,
+            FontWeight::Normal,
+            Color::rgba(150, 155, 168, 0.86),
+            TextAlign::Leading,
         )?;
     }
     let leg_y = gy0 + 7.0 * row_step + 4.0;
     let leg_x = heat_card.x + heat_card.w - 130.0;
-    draw_text_nowrap(dc, dwrite, "Less", RectF { x: leg_x, y: leg_y, w: 28.0, h: 12.0 }, 8.4, DWRITE_FONT_WEIGHT_NORMAL, rgba(150, 155, 168, 0.85), DWRITE_TEXT_ALIGNMENT_LEADING)?;
+    draw_text_nowrap(c, "Less", RectF { x: leg_x, y: leg_y, w: 28.0, h: 12.0 }, 8.4, FontWeight::Normal, Color::rgba(150, 155, 168, 0.85), TextAlign::Leading)?;
     for (li, col) in [
-        rgba(42, 42, 48, 0.78),
-        hex_color(accent, 0.24),
-        hex_color(accent, 0.46),
-        hex_color(accent, 0.72),
-        hex_color(accent, 0.98),
+        Color::rgba(42, 42, 48, 0.78),
+        Color::from_hex(accent, 0.24),
+        Color::from_hex(accent, 0.46),
+        Color::from_hex(accent, 0.72),
+        Color::from_hex(accent, 0.98),
     ]
     .into_iter()
     .enumerate()
     {
-        draw_rounded_card(dc, RectF { x: leg_x + 28.0 + li as f32 * 13.0, y: leg_y + 1.0, w: 10.0, h: 10.0 }, 2.0, col, rgba(0, 0, 0, 0.0), 0.0)?;
+        draw_rounded_card(c, RectF { x: leg_x + 28.0 + li as f32 * 13.0, y: leg_y + 1.0, w: 10.0, h: 10.0 }, 2.0, col, Color::rgba(0, 0, 0, 0.0), 0.0)?;
     }
-    draw_text_nowrap(dc, dwrite, "More", RectF { x: leg_x + 95.0, y: leg_y, w: 32.0, h: 12.0 }, 8.4, DWRITE_FONT_WEIGHT_NORMAL, rgba(150, 155, 168, 0.85), DWRITE_TEXT_ALIGNMENT_LEADING)?;
+    draw_text_nowrap(c, "More", RectF { x: leg_x + 95.0, y: leg_y, w: 32.0, h: 12.0 }, 8.4, FontWeight::Normal, Color::rgba(150, 155, 168, 0.85), TextAlign::Leading)?;
 
     // 5. 24-Hour Productivity Flow Smooth Curve (matching productivity_flow_breakdown.png)
     let y4 = y3 + 172.0 + 14.0;
@@ -613,74 +577,60 @@ pub(super) fn draw_stats_modal(
     let (persona, p_col, insight_text) = evaluate_chronotype(&hourly_mins, best_win_h, total_flow_mins);
 
     draw_text_nowrap(
-        dc,
-        dwrite,
+        c,
         &format!("24-Hour Productivity Flow  •  {}", view.stats_period.label()),
         RectF { x: mc.x + 2.0, y: y4 + 2.0, w: 340.0, h: 18.0 },
         11.6,
-        DWRITE_FONT_WEIGHT_SEMI_BOLD,
-        rgba(242, 242, 248, 0.96),
-        DWRITE_TEXT_ALIGNMENT_LEADING,
+        FontWeight::SemiBold,
+        Color::rgba(242, 242, 248, 0.96),
+        TextAlign::Leading,
     )?;
-    let with_alpha = |c: D2D1_COLOR_F, a: f32| D2D1_COLOR_F { a, ..c };
-    let badge_w = (measure_text_width(dwrite, persona, 9.8, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 26.0).clamp(110.0, 210.0);
+    let with_alpha = |col: Color, a: f32| Color { a, ..col };
+    let badge_w = (c.measure_text(persona, 9.8, FontWeight::SemiBold) + 26.0).clamp(110.0, 210.0);
     let badge_r = RectF { x: mc.x + w - badge_w, y: y4, w: badge_w, h: 22.0 };
-    draw_rounded_card(dc, badge_r, 11.0, with_alpha(p_col, 0.14), with_alpha(p_col, 0.45), 1.0)?;
-    draw_text_nowrap(dc, dwrite, persona, badge_r, 9.8, DWRITE_FONT_WEIGHT_SEMI_BOLD, p_col, DWRITE_TEXT_ALIGNMENT_CENTER)?;
+    draw_rounded_card(c, badge_r, 11.0, with_alpha(p_col, 0.14), with_alpha(p_col, 0.45), 1.0)?;
+    draw_text_nowrap(c, persona, badge_r, 9.8, FontWeight::SemiBold, p_col, TextAlign::Center)?;
 
     let flow_card = RectF { x: mc.x, y: y4 + 28.0, w, h: 150.0 };
-    draw_rounded_card(dc, flow_card, 8.0, rgba(22, 22, 26, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
+    draw_rounded_card(c, flow_card, 8.0, Color::rgba(22, 22, 26, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
     let f_area = RectF { x: flow_card.x + 20.0, y: flow_card.y + 18.0, w: flow_card.w - 40.0, h: 78.0 };
     let max_hs = (*hourly_secs.iter().max().unwrap_or(&60)).max(60) as f32;
-    let pts: Vec<Vector2> = (0..24)
+    let pts: Vec<Point> = (0..24)
         .map(|h| {
             let x = f_area.x + (h as f32 / 23.0) * f_area.w;
             let y = f_area.y + f_area.h - (hourly_secs[h] as f32 / max_hs) * (f_area.h - 10.0);
-            pt(x, y)
+            Point::new(x, y)
         })
         .collect();
 
     // Build smooth cubic Bezier curve through all 24 points
-    let flow_fill = unsafe { dc.CreateSolidColorBrush(&hex_color(accent, 0.18), None) }?;
-    let flow_stroke = unsafe { dc.CreateSolidColorBrush(&hex_color(accent, 0.96), None) }?;
-    let area_geo: ID2D1PathGeometry1 = unsafe { factory.CreatePathGeometry() }?;
-    let line_geo: ID2D1PathGeometry1 = unsafe { factory.CreatePathGeometry() }?;
-    let a_sink = unsafe { area_geo.Open() }?;
-    let l_sink = unsafe { line_geo.Open() }?;
-    unsafe {
-        a_sink.BeginFigure(pt(f_area.x, f_area.y + f_area.h), D2D1_FIGURE_BEGIN_FILLED);
-        a_sink.AddLine(pts[0]);
-        l_sink.BeginFigure(pts[0], D2D1_FIGURE_BEGIN_HOLLOW);
-        for i in 0..(pts.len() - 1) {
-            let p0 = if i == 0 { pts[0] } else { pts[i - 1] };
-            let p1 = pts[i];
-            let p2 = pts[i + 1];
-            let p3 = if i + 2 < pts.len() { pts[i + 2] } else { pts[i + 1] };
-            let c1 = pt(p1.X + (p2.X - p0.X) / 6.0, (p1.Y + (p2.Y - p0.Y) / 6.0).min(f_area.y + f_area.h));
-            let c2 = pt(p2.X - (p3.X - p1.X) / 6.0, (p2.Y - (p3.Y - p1.Y) / 6.0).min(f_area.y + f_area.h));
-            let seg = D2D1_BEZIER_SEGMENT { point1: c1, point2: c2, point3: p2 };
-            a_sink.AddBezier(&seg);
-            l_sink.AddBezier(&seg);
-        }
-        a_sink.AddLine(pt(f_area.x + f_area.w, f_area.y + f_area.h));
-        a_sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        l_sink.EndFigure(D2D1_FIGURE_END_OPEN);
-        a_sink.Close()?;
-        l_sink.Close()?;
-        dc.FillGeometry(&area_geo, &flow_fill, None);
-        dc.DrawGeometry(&line_geo, &flow_stroke, 2.2, None);
+    let mut area_segs = Vec::with_capacity(28);
+    let mut line_segs = Vec::with_capacity(26);
+    area_segs.push(PathSegment::MoveTo(Point::new(f_area.x, f_area.y + f_area.h)));
+    area_segs.push(PathSegment::LineTo(pts[0]));
+    line_segs.push(PathSegment::MoveTo(pts[0]));
+    for i in 0..(pts.len() - 1) {
+        let p0 = if i == 0 { pts[0] } else { pts[i - 1] };
+        let p1 = pts[i];
+        let p2 = pts[i + 1];
+        let p3 = if i + 2 < pts.len() { pts[i + 2] } else { pts[i + 1] };
+        let c1 = Point::new(p1.x + (p2.x - p0.x) / 6.0, (p1.y + (p2.y - p0.y) / 6.0).min(f_area.y + f_area.h));
+        let c2 = Point::new(p2.x - (p3.x - p1.x) / 6.0, (p2.y - (p3.y - p1.y) / 6.0).min(f_area.y + f_area.h));
+        let seg = PathSegment::CubicTo { c1, c2, to: p2 };
+        area_segs.push(seg);
+        line_segs.push(seg);
     }
+    area_segs.push(PathSegment::LineTo(Point::new(f_area.x + f_area.w, f_area.y + f_area.h)));
+    area_segs.push(PathSegment::Close);
+    c.fill_path(&area_segs, Color::from_hex(accent, 0.18))?;
+    c.stroke_path(&line_segs, Color::from_hex(accent, 0.96), StrokeStyle::round(2.2))?;
 
     let (peak_idx, &peak_sec_val) = hourly_secs.iter().enumerate().max_by_key(|&(_, s)| s).unwrap_or((view.cur_hour.min(23), &0));
     if peak_sec_val > 0 {
         let pk = pts[peak_idx];
-        let halo_b = unsafe { dc.CreateSolidColorBrush(&hex_color(accent, 0.28), None) }?;
-        let dot_b = unsafe { dc.CreateSolidColorBrush(&rgba(245, 250, 255, 0.98), None) }?;
-        unsafe {
-            dc.FillEllipse(&D2D1_ELLIPSE { point: pk, radiusX: 8.5, radiusY: 8.5 }, &halo_b);
-            dc.DrawEllipse(&D2D1_ELLIPSE { point: pk, radiusX: 4.5, radiusY: 4.5 }, &flow_stroke, 2.0, None);
-            dc.FillEllipse(&D2D1_ELLIPSE { point: pk, radiusX: 3.0, radiusY: 3.0 }, &dot_b);
-        }
+        c.fill_circle(pk, 8.5, Color::from_hex(accent, 0.28))?;
+        c.stroke_circle(pk, 4.5, Color::from_hex(accent, 0.96), StrokeStyle::solid(2.0))?;
+        c.fill_circle(pk, 3.0, Color::rgba(245, 250, 255, 0.98))?;
     }
 
     let flow_hover_rect = RectF {
@@ -689,7 +639,7 @@ pub(super) fn draw_stats_modal(
         w: f_area.w + 16.0,
         h: f_area.h + 18.0,
     };
-    let hovered_flow: Option<(usize, u32, Vector2)> = cursor_in_mc
+    let hovered_flow: Option<(usize, u32, Point)> = cursor_in_mc
         .filter(|&(cx, cy)| flow_hover_rect.contains(cx, cy))
         .map(|(cx, _)| {
             let h_idx = (((cx - f_area.x) / f_area.w.max(1.0)) * 23.0)
@@ -698,101 +648,77 @@ pub(super) fn draw_stats_modal(
             (h_idx, hourly_secs[h_idx], pts[h_idx])
         });
     if let Some((_, _, hp)) = hovered_flow {
-        let guide_b = unsafe { dc.CreateSolidColorBrush(&rgba(255, 255, 255, 0.22), None) }?;
-        let h_halo = unsafe { dc.CreateSolidColorBrush(&hex_color(accent, 0.36), None) }?;
-        let h_dot = unsafe { dc.CreateSolidColorBrush(&rgba(255, 255, 255, 0.98), None) }?;
-        unsafe {
-            dc.DrawLine(pt(hp.X, f_area.y), pt(hp.X, f_area.y + f_area.h), &guide_b, 1.0, None);
-            dc.FillEllipse(&D2D1_ELLIPSE { point: hp, radiusX: 8.0, radiusY: 8.0 }, &h_halo);
-            dc.FillEllipse(&D2D1_ELLIPSE { point: hp, radiusX: 4.0, radiusY: 4.0 }, &h_dot);
-        }
+        c.draw_line(Point::new(hp.x, f_area.y), Point::new(hp.x, f_area.y + f_area.h), Color::rgba(255, 255, 255, 0.22), StrokeStyle::solid(1.0))?;
+        c.fill_circle(hp, 8.0, Color::from_hex(accent, 0.36))?;
+        c.fill_circle(hp, 4.0, Color::rgba(255, 255, 255, 0.98))?;
     }
 
     for (idx, lbl) in [(0, "00:00"), (4, "04:00"), (8, "08:00"), (12, "12:00"), (16, "16:00"), (20, "20:00"), (23, "24:00")] {
         let lx = (f_area.x + (idx as f32 / 23.0) * f_area.w - 18.0).clamp(flow_card.x + 4.0, flow_card.x + flow_card.w - 40.0);
-        draw_text_nowrap(dc, dwrite, lbl, RectF { x: lx, y: f_area.y + f_area.h + 4.0, w: 36.0, h: 14.0 }, 8.6, DWRITE_FONT_WEIGHT_NORMAL, rgba(155, 160, 174, 0.88), DWRITE_TEXT_ALIGNMENT_CENTER)?;
+        draw_text_nowrap(c, lbl, RectF { x: lx, y: f_area.y + f_area.h + 4.0, w: 36.0, h: 14.0 }, 8.6, FontWeight::Normal, Color::rgba(155, 160, 174, 0.88), TextAlign::Center)?;
     }
     draw_text_nowrap(
-        dc,
-        dwrite,
+        c,
         &insight_text,
         RectF { x: flow_card.x + 14.0, y: flow_card.y + flow_card.h - 24.0, w: flow_card.w - 28.0, h: 16.0 },
         9.4,
-        DWRITE_FONT_WEIGHT_NORMAL,
-        rgba(182, 188, 200, 0.92),
-        DWRITE_TEXT_ALIGNMENT_LEADING,
+        FontWeight::Normal,
+        Color::rgba(182, 188, 200, 0.92),
+        TextAlign::Leading,
     )?;
 
     // 6. Application & Tool Breakdown (real icons, clickable PRODUCTIVE/NEUTRAL/DISTRACTING pills, Ranked by focus time)
     let y5 = y4 + 178.0 + 14.0;
-    draw_text_nowrap(dc, dwrite, "Application & Tool Breakdown", RectF { x: mc.x + 2.0, y: y5 + 2.0, w: 260.0, h: 18.0 }, 11.8, DWRITE_FONT_WEIGHT_SEMI_BOLD, rgba(242, 242, 248, 0.96), DWRITE_TEXT_ALIGNMENT_LEADING)?;
-    draw_text_nowrap(dc, dwrite, "Ranked by focus time (click category to switch)", RectF { x: mc.x + w - 280.0, y: y5 + 3.0, w: 278.0, h: 16.0 }, 9.4, DWRITE_FONT_WEIGHT_NORMAL, rgba(150, 155, 168, 0.88), DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+    draw_text_nowrap(c, "Application & Tool Breakdown", RectF { x: mc.x + 2.0, y: y5 + 2.0, w: 260.0, h: 18.0 }, 11.8, FontWeight::SemiBold, Color::rgba(242, 242, 248, 0.96), TextAlign::Leading)?;
+    draw_text_nowrap(c, "Ranked by focus time (click category to switch)", RectF { x: mc.x + w - 280.0, y: y5 + 3.0, w: 278.0, h: 16.0 }, 9.4, FontWeight::Normal, Color::rgba(150, 155, 168, 0.88), TextAlign::Trailing)?;
 
     let shown = view.stats_apps.len().min(12);
     let total_secs_all: u32 = view.stats_apps.iter().map(|a| a.secs).sum::<u32>().max(1);
     let max_app_secs: u32 = view.stats_apps.first().map(|a| a.secs).unwrap_or(1).max(1);
     if shown == 0 {
         let empty_card = RectF { x: mc.x, y: y5 + 32.0, w, h: 46.0 };
-        draw_rounded_card(dc, empty_card, 8.0, rgba(32, 32, 37, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
-        draw_text_nowrap(dc, dwrite, "No tracked app usage recorded in this period yet.", RectF { x: empty_card.x + 14.0, y: empty_card.y + 12.0, w: empty_card.w - 28.0, h: 22.0 }, 10.6, DWRITE_FONT_WEIGHT_NORMAL, rgba(155, 160, 174, 0.85), DWRITE_TEXT_ALIGNMENT_LEADING)?;
+        draw_rounded_card(c, empty_card, 8.0, Color::rgba(32, 32, 37, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
+        draw_text_nowrap(c, "No tracked app usage recorded in this period yet.", RectF { x: empty_card.x + 14.0, y: empty_card.y + 12.0, w: empty_card.w - 28.0, h: 22.0 }, 10.6, FontWeight::Normal, Color::rgba(155, 160, 174, 0.85), TextAlign::Leading)?;
     } else {
         for (i, app) in view.stats_apps.iter().take(12).enumerate() {
             let row_y = y5 + 32.0 + i as f32 * 54.0;
             let row_card = RectF { x: mc.x, y: row_y, w, h: 46.0 };
-            draw_rounded_card(dc, row_card, 8.0, rgba(32, 32, 37, 0.94), rgba(255, 255, 255, 0.06), 1.0)?;
+            draw_rounded_card(c, row_card, 8.0, Color::rgba(32, 32, 37, 0.94), Color::rgba(255, 255, 255, 0.06), 1.0)?;
 
             // App Icon (real extracted bitmap or colorful monogram avatar)
             let ico_s = 20.0;
             let ico_r = RectF { x: row_card.x + 12.0, y: row_card.y + 7.0, w: ico_s, h: ico_s };
-            if let Some(bmp) = app.icon {
-                unsafe {
-                    dc.DrawBitmap(bmp, Some(&ico_r.to_d2d()), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
-                }
-            } else {
-                let (c_bg, c_border) = app_monogram_color(app.exe_name);
-                let tile_bg = windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                    r: c_bg.r,
-                    g: c_bg.g,
-                    b: c_bg.b,
-                    a: c_bg.a,
-                };
-                let tile_border = windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                    r: c_border.r,
-                    g: c_border.g,
-                    b: c_border.b,
-                    a: c_border.a,
-                };
-                draw_rounded_card(dc, ico_r, 5.0, tile_bg, tile_border, 1.0)?;
+            if !draw_app_icon(app.exe_name, ico_r)? {
+                let (tile_bg, tile_border) = app_monogram_color(app.exe_name);
+                draw_rounded_card(c, ico_r, 5.0, tile_bg, tile_border, 1.0)?;
                 let initial = app.exe_name.chars().find(|c| c.is_alphanumeric()).unwrap_or('A').to_ascii_uppercase().to_string();
                 draw_text_nowrap(
-                    dc,
-                    dwrite,
+        c,
                     &initial,
                     RectF { x: ico_r.x, y: ico_r.y - 0.5, w: ico_r.w, h: ico_r.h },
                     10.5,
-                    DWRITE_FONT_WEIGHT_BOLD,
-                    rgba(255, 255, 255, 0.96),
-                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                    FontWeight::Bold,
+                    Color::rgba(255, 255, 255, 0.96),
+                    TextAlign::Center,
                 )?;
             }
 
-            let exe_w = measure_text_width(dwrite, app.exe_name, 11.2, DWRITE_FONT_WEIGHT_SEMI_BOLD).min(w - 300.0);
+            let exe_w = c.measure_text(app.exe_name, 11.2, FontWeight::SemiBold).min(w - 300.0);
             draw_text_nowrap(
-                dc,
-                dwrite,
+        c,
                 app.exe_name,
                 RectF { x: row_card.x + 36.0, y: row_card.y + 7.0, w: exe_w + 6.0, h: 18.0 },
                 11.2,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                rgba(244, 244, 250, 0.96),
-                DWRITE_TEXT_ALIGNMENT_LEADING,
+                FontWeight::SemiBold,
+                Color::rgba(244, 244, 250, 0.96),
+                TextAlign::Leading,
             )?;
 
             // Clickable Category Pill (● PRODUCTIVE / ● NEUTRAL / ● DISTRACTING)
             let (cat_col, cat_bg, cat_lbl) = match app.category {
-                "productive" => (rgba(52, 211, 153, 0.98), rgba(16, 185, 129, 0.14), "PRODUCTIVE"),
-                "distracting" => (rgba(248, 113, 113, 0.98), rgba(239, 68, 68, 0.14), "DISTRACTING"),
-                _ => (rgba(251, 191, 36, 0.98), rgba(245, 158, 11, 0.14), "NEUTRAL"),
+                "productive" => (Color::rgba(52, 211, 153, 0.98), Color::rgba(16, 185, 129, 0.14), "PRODUCTIVE"),
+                "distracting" => (Color::rgba(248, 113, 113, 0.98), Color::rgba(239, 68, 68, 0.14), "DISTRACTING"),
+                _ => (Color::rgba(251, 191, 36, 0.98), Color::rgba(245, 158, 11, 0.14), "NEUTRAL"),
             };
             let cat_hovered = view.hovered == Some(ControlId::BtnCycleAppCategory(i));
             let pill_w = if app.category == "neutral" { 74.0 } else { 88.0 };
@@ -803,44 +729,38 @@ pub(super) fn draw_stats_modal(
                 h: 17.0,
             };
             draw_rounded_card(
-                dc,
+        c,
                 pill_r,
                 8.5,
                 if cat_hovered { with_alpha(cat_col, 0.24) } else { cat_bg },
                 with_alpha(cat_col, if cat_hovered { 0.85 } else { 0.45 }),
                 1.0,
             )?;
-            let dot_b = unsafe { dc.CreateSolidColorBrush(&cat_col, None) }?;
-            unsafe {
-                dc.FillEllipse(&D2D1_ELLIPSE { point: pt(pill_r.x + 8.0, pill_r.y + 8.5), radiusX: 2.6, radiusY: 2.6 }, &dot_b);
-            }
+            c.fill_circle(Point::new(pill_r.x + 8.0, pill_r.y + 8.5), 2.6, cat_col)?;
             draw_text_nowrap(
-                dc,
-                dwrite,
+        c,
                 cat_lbl,
                 RectF { x: pill_r.x + 13.0, y: pill_r.y, w: pill_r.w - 16.0, h: pill_r.h },
                 8.2,
-                DWRITE_FONT_WEIGHT_BOLD,
+                FontWeight::Bold,
                 cat_col,
-                DWRITE_TEXT_ALIGNMENT_CENTER,
+                TextAlign::Center,
             )?;
 
             // Time + share % + Block button
             let share_pct = (app.secs as f32 / total_secs_all as f32 * 100.0).round();
             draw_text_nowrap(
-                dc,
-                dwrite,
+        c,
                 &format!("{} ({:.0}%)", format_secs_compact(app.secs), share_pct),
                 RectF { x: row_card.x + row_card.w - 182.0, y: row_card.y + 8.0, w: 96.0, h: 17.0 },
                 10.2,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                hex_color(accent, 0.96),
-                DWRITE_TEXT_ALIGNMENT_TRAILING,
+                FontWeight::SemiBold,
+                Color::from_hex(accent, 0.96),
+                TextAlign::Trailing,
             )?;
             let btn_id = ControlId::BtnBlockAppFromStats(i);
             draw_segment_button(
-                dc,
-                dwrite,
+        c,
                 find_hit(layout, btn_id),
                 if app.is_blocked { "Blocked" } else { "Block" },
                 app.is_blocked,
@@ -851,13 +771,13 @@ pub(super) fn draw_stats_modal(
             // Full-width bottom progress bar
             let rel = app.secs as f32 / max_app_secs as f32;
             let prog_bg = RectF { x: row_card.x + 12.0, y: row_card.y + 34.0, w: row_card.w - 24.0, h: 4.5 };
-            draw_rounded_card(dc, prog_bg, 2.2, rgba(20, 20, 26, 0.92), rgba(0, 0, 0, 0.0), 0.0)?;
+            draw_rounded_card(c, prog_bg, 2.2, Color::rgba(20, 20, 26, 0.92), Color::rgba(0, 0, 0, 0.0), 0.0)?;
             draw_rounded_card(
-                dc,
+        c,
                 RectF { x: prog_bg.x, y: prog_bg.y, w: (prog_bg.w * rel).max(6.0), h: prog_bg.h },
                 2.2,
-                hex_color(accent, 0.94),
-                rgba(0, 0, 0, 0.0),
+                Color::from_hex(accent, 0.94),
+                Color::rgba(0, 0, 0, 0.0),
                 0.0,
             )?;
         }
@@ -872,8 +792,8 @@ pub(super) fn draw_stats_modal(
         } else {
             "0.0 hrs  (No focus logged)".to_string()
         };
-        let tw = measure_text_width(dwrite, &line1, 10.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)
-            .max(measure_text_width(dwrite, &line2, 9.8, DWRITE_FONT_WEIGHT_NORMAL))
+        let tw = c.measure_text(&line1, 10.0, FontWeight::SemiBold)
+            .max(c.measure_text(&line2, 9.8, FontWeight::Normal))
             + 20.0;
         let th = 42.0;
         let tx = (cell_r.x + cell_r.w * 0.5 - tw * 0.5).clamp(mc.x + 4.0, mc.x + mc.w - tw - 4.0);
@@ -883,9 +803,9 @@ pub(super) fn draw_stats_modal(
             (cell_r.y + cell_r.h + 6.0).min(mc.y + mc.h - th - 2.0)
         };
         let tip = RectF { x: tx, y: ty, w: tw, h: th };
-        draw_rounded_card(dc, tip, 8.0, rgba(16, 17, 22, 0.97), hex_color(accent, 0.65), 1.0)?;
-        draw_text_nowrap(dc, dwrite, &line1, RectF { x: tip.x + 10.0, y: tip.y + 5.0, w: tip.w - 20.0, h: 15.0 }, 10.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, rgba(244, 246, 252, 0.98), DWRITE_TEXT_ALIGNMENT_LEADING)?;
-        draw_text_nowrap(dc, dwrite, &line2, RectF { x: tip.x + 10.0, y: tip.y + 21.0, w: tip.w - 20.0, h: 15.0 }, 9.8, DWRITE_FONT_WEIGHT_BOLD, if mins > 0 { hex_color(accent, 0.98) } else { rgba(160, 165, 178, 0.88) }, DWRITE_TEXT_ALIGNMENT_LEADING)?;
+        draw_rounded_card(c, tip, 8.0, Color::rgba(16, 17, 22, 0.97), Color::from_hex(accent, 0.65), 1.0)?;
+        draw_text_nowrap(c, &line1, RectF { x: tip.x + 10.0, y: tip.y + 5.0, w: tip.w - 20.0, h: 15.0 }, 10.0, FontWeight::SemiBold, Color::rgba(244, 246, 252, 0.98), TextAlign::Leading)?;
+        draw_text_nowrap(c, &line2, RectF { x: tip.x + 10.0, y: tip.y + 21.0, w: tip.w - 20.0, h: 15.0 }, 9.8, FontWeight::Bold, if mins > 0 { Color::from_hex(accent, 0.98) } else { Color::rgba(160, 165, 178, 0.88) }, TextAlign::Leading)?;
     }
 
     // Floating hover tooltip on 24-Hour Productivity Flow curve (with small focused app icons!)
@@ -895,37 +815,35 @@ pub(super) fn draw_stats_modal(
         let row_cnt = shown_apps.len().max(1);
         let tw = 224.0;
         let th = 32.0 + row_cnt as f32 * 20.0 + 6.0;
-        let tx = if hp.X + 14.0 + tw <= mc.x + mc.w - 4.0 {
-            hp.X + 14.0
+        let tx = if hp.x + 14.0 + tw <= mc.x + mc.w - 4.0 {
+            hp.x + 14.0
         } else {
-            (hp.X - tw - 14.0).max(mc.x + 4.0)
+            (hp.x - tw - 14.0).max(mc.x + 4.0)
         };
-        let ty = (hp.Y - th * 0.5).clamp(mc.y + 4.0, mc.y + mc.h - th - 4.0);
+        let ty = (hp.y - th * 0.5).clamp(mc.y + 4.0, mc.y + mc.h - th - 4.0);
         let tip = RectF { x: tx, y: ty, w: tw, h: th };
-        draw_rounded_card(dc, tip, 9.0, rgba(16, 17, 22, 0.97), hex_color(accent, 0.72), 1.0)?;
+        draw_rounded_card(c, tip, 9.0, Color::rgba(16, 17, 22, 0.97), Color::from_hex(accent, 0.72), 1.0)?;
 
         let next_h = (h_idx + 1) % 24;
         draw_text_nowrap(
-            dc,
-            dwrite,
+        c,
             &format!("{:02}:00 — {:02}:00", h_idx, next_h),
             RectF { x: tip.x + 10.0, y: tip.y + 6.0, w: 110.0, h: 16.0 },
             10.2,
-            DWRITE_FONT_WEIGHT_BOLD,
-            rgba(244, 246, 252, 0.98),
-            DWRITE_TEXT_ALIGNMENT_LEADING,
+            FontWeight::Bold,
+            Color::rgba(244, 246, 252, 0.98),
+            TextAlign::Leading,
         )?;
         draw_text_nowrap(
-            dc,
-            dwrite,
+        c,
             &format_secs_compact(h_secs),
             RectF { x: tip.x + tip.w - 86.0, y: tip.y + 6.0, w: 76.0, h: 16.0 },
             10.2,
-            DWRITE_FONT_WEIGHT_BOLD,
-            hex_color(accent, 0.98),
-            DWRITE_TEXT_ALIGNMENT_TRAILING,
+            FontWeight::Bold,
+            Color::from_hex(accent, 0.98),
+            TextAlign::Trailing,
         )?;
-        draw_rounded_card(dc, RectF { x: tip.x + 10.0, y: tip.y + 25.0, w: tip.w - 20.0, h: 1.0 }, 0.5, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.0), 0.0)?;
+        draw_rounded_card(c, RectF { x: tip.x + 10.0, y: tip.y + 25.0, w: tip.w - 20.0, h: 1.0 }, 0.5, Color::rgba(255, 255, 255, 0.08), Color::rgba(0, 0, 0, 0.0), 0.0)?;
 
         if shown_apps.is_empty() {
             let empty_msg = if h_secs > 0 {
@@ -934,60 +852,45 @@ pub(super) fn draw_stats_modal(
                 "No focus activity this hour"
             };
             draw_text_nowrap(
-                dc,
-                dwrite,
+        c,
                 empty_msg,
                 RectF { x: tip.x + 10.0, y: tip.y + 30.0, w: tip.w - 20.0, h: 18.0 },
                 9.5,
-                DWRITE_FONT_WEIGHT_NORMAL,
-                rgba(155, 160, 175, 0.88),
-                DWRITE_TEXT_ALIGNMENT_LEADING,
+                FontWeight::Normal,
+                Color::rgba(155, 160, 175, 0.88),
+                TextAlign::Leading,
             )?;
         } else {
             for (ai, (exe, a_secs)) in shown_apps.iter().enumerate() {
                 let ry = tip.y + 30.0 + ai as f32 * 20.0;
                 let ico_r = RectF { x: tip.x + 10.0, y: ry + 2.0, w: 14.0, h: 14.0 };
-                let low = exe.to_ascii_lowercase();
-                let icon_bmp = if low == "focusgrow.exe" || low == "focusgrow-app.exe" {
-                    view.app_icon_logo
-                } else {
-                    view.app_icons_map.get(&low)
-                };
-                if let Some(bmp) = icon_bmp {
-                    unsafe {
-                        dc.DrawBitmap(bmp, Some(&ico_r.to_d2d()), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
-                    }
-                } else {
-                    draw_rounded_card(dc, ico_r, 3.0, rgba(58, 60, 72, 0.92), rgba(255, 255, 255, 0.14), 0.5)?;
+                if !draw_app_icon(exe, ico_r)? {
+                    draw_rounded_card(c, ico_r, 3.0, Color::rgba(58, 60, 72, 0.92), Color::rgba(255, 255, 255, 0.14), 0.5)?;
                     let ch = exe.chars().next().unwrap_or('A').to_ascii_uppercase().to_string();
-                    draw_text_nowrap(dc, dwrite, &ch, ico_r, 8.2, DWRITE_FONT_WEIGHT_BOLD, rgba(236, 238, 246, 0.94), DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                    draw_text_nowrap(c, &ch, ico_r, 8.2, FontWeight::Bold, Color::rgba(236, 238, 246, 0.94), TextAlign::Center)?;
                 }
                 draw_text_nowrap(
-                    dc,
-                    dwrite,
+        c,
                     exe,
                     RectF { x: tip.x + 29.0, y: ry + 1.0, w: tip.w - 92.0, h: 16.0 },
                     9.8,
-                    DWRITE_FONT_WEIGHT_MEDIUM,
-                    rgba(232, 235, 244, 0.95),
-                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                    FontWeight::Medium,
+                    Color::rgba(232, 235, 244, 0.95),
+                    TextAlign::Leading,
                 )?;
                 draw_text_nowrap(
-                    dc,
-                    dwrite,
+        c,
                     &format_secs_compact(*a_secs),
                     RectF { x: tip.x + tip.w - 64.0, y: ry + 1.0, w: 54.0, h: 16.0 },
                     9.4,
-                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                    rgba(170, 176, 190, 0.92),
-                    DWRITE_TEXT_ALIGNMENT_TRAILING,
+                    FontWeight::SemiBold,
+                    Color::rgba(170, 176, 190, 0.92),
+                    TextAlign::Trailing,
                 )?;
             }
         }
     }
 
-    unsafe {
-        dc.PopAxisAlignedClip();
-    }
+    c.pop_clip_rect();
     Ok(())
 }

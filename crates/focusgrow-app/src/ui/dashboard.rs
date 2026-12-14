@@ -26,7 +26,7 @@ use super::primitives::{
     format_timer_subtitle, measure_text_width, pt,
 };
 use super::settings::{draw_settings_modal, SettingsMediaHook};
-use super::share::draw_share_modal;
+use super::share::{draw_share_modal, ShareIconTarget};
 use super::stats::draw_stats_modal;
 use super::timer_visuals::{draw_backdrop_media, draw_focus_ring};
 use super::types::{
@@ -168,11 +168,76 @@ pub(super) fn render_dashboard_ui(
         }
     } else if view.show_share_modal {
         if let Some(mr) = layout.modal_rect {
-            draw_share_modal(dc, factory, dwrite, card, mr, layout, view)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+            draw_share_modal(
+                &mut canvas,
+                &|target, ico_r| {
+                    let bmp = match target {
+                        ShareIconTarget::Logo => view.app_icon_logo,
+                        ShareIconTarget::App(exe) => {
+                            let low = exe.to_ascii_lowercase();
+                            if low == "focusgrow.exe" || low == "focusgrow-app.exe" {
+                                view.app_icon_logo
+                            } else {
+                                view.app_icons_map.get(&low)
+                            }
+                        }
+                    };
+                    if let Some(b) = bmp {
+                        unsafe {
+                            dc.DrawBitmap(
+                                b,
+                                Some(&ico_r.to_d2d()),
+                                1.0,
+                                D2D1_INTERPOLATION_MODE_LINEAR,
+                                None,
+                                None,
+                            );
+                        }
+                        Ok(true)
+                    } else {
+                        Ok(false)
+                    }
+                },
+                card,
+                mr,
+                layout,
+                view,
+            )?;
         }
     } else if view.show_stats_modal {
         if let Some(mr) = layout.modal_rect {
-            draw_stats_modal(dc, factory, dwrite, card, mr, layout, view)?;
+            let mut canvas = D2DCanvas::new(dc, factory, dwrite, layout.card_rect.w, layout.card_rect.h);
+            draw_stats_modal(
+                &mut canvas,
+                &|exe, ico_r| {
+                    let low = exe.to_ascii_lowercase();
+                    let bmp = if low == "focusgrow.exe" || low == "focusgrow-app.exe" {
+                        view.app_icon_logo
+                    } else {
+                        view.app_icons_map.get(&low)
+                    };
+                    if let Some(b) = bmp {
+                        unsafe {
+                            dc.DrawBitmap(
+                                b,
+                                Some(&ico_r.to_d2d()),
+                                1.0,
+                                D2D1_INTERPOLATION_MODE_LINEAR,
+                                None,
+                                None,
+                            );
+                        }
+                        Ok(true)
+                    } else {
+                        Ok(false)
+                    }
+                },
+                card,
+                mr,
+                layout,
+                view,
+            )?;
         }
     } else if view.show_prayer_modal {
         if let Some(mr) = layout.modal_rect {

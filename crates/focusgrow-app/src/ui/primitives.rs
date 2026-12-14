@@ -453,6 +453,7 @@ pub(super) fn draw_segment_button_icon(
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_segment_button(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
@@ -497,6 +498,7 @@ pub(super) fn draw_segment_button(
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn draw_subtle_button(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,

@@ -159,6 +159,7 @@ pub struct StatsAppRow<'a> {
     pub secs: u32,
     pub category: &'a str,
     pub is_blocked: bool,
+    #[allow(dead_code)]
     pub icon: Option<&'a ID2D1Bitmap1>,
 }
 
@@ -166,6 +167,7 @@ pub struct RunningAppView<'a> {
     pub exe_name: &'a str,
     pub title: &'a str,
     pub blocked: bool,
+    #[allow(dead_code)]
     pub icon: Option<&'a ID2D1Bitmap1>,
 }
 

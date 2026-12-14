@@ -486,6 +486,16 @@ pub(super) fn draw_vector_icon(
             c.fill_circle(Point::new(cx + r * 0.85, cy), 1.6, color)?;
             c.fill_circle(Point::new(cx, cy), 1.8, color)?;
         }
+        VectorIcon::BarChart => {
+            for (dx, h_fac) in [(-0.58f32, 0.48f32), (0.0, 0.92), (0.58, 0.68)] {
+                let bh = r * 1.65 * h_fac;
+                c.fill_rounded_rect(
+                    Rect::new(cx + r * dx - 1.2, cy + r * 0.85 - bh, 2.4, bh),
+                    0.8,
+                    color,
+                )?;
+            }
+        }
         VectorIcon::Person => {
             let rad = (r * 1.05).max(4.6);
             c.stroke_circle(
