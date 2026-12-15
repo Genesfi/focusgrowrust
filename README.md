@@ -145,6 +145,8 @@
 ### Prebuilt Releases
 Download ready-to-run **Windows (`.exe` / `.zip`)** and **macOS Universal (`.dmg` / `.zip` for Apple Silicon & Intel)** builds from the [GitHub Releases](../../releases) page. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
+> 🧩 **Browser Extensions Included:** Both the Windows `.zip` and macOS `.zip`/`.dmg` packages include `extensions/extension-focusgrow` (website blocker) and `extensions/extension-ytmpx` (YouTube Music sync). Load them in Chrome/Edge/Brave via `chrome://extensions` → **Developer mode** → **Load unpacked**.
+
 ### Windows Prerequisites & Commands
 - **Windows 10 / Windows 11 (x64)**
 - **Rust toolchain** (`stable-x86_64-pc-windows-msvc`) with Visual Studio Build Tools (MSVC + Windows SDK)

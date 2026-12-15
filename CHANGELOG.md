@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - ~10 MB RAM in PiP mode and ~15 MB RAM in full dashboard mode.
 - **Release & CI Automation**:
   - Multi-platform CI (`windows-latest` + `macos-latest`) in `.github/workflows/ci.yml`.
-  - Automated multi-platform release workflow (`.github/workflows/release.yml`) for Windows `.exe`/`.zip` and macOS Universal `.zip`/`.dmg`.
+  - Automated multi-platform release workflow (`.github/workflows/release.yml`) for Windows `.exe`/`.zip` and macOS Universal `.zip`/`.dmg` (bundled with `extension-focusgrow` and `extension-ytmpx` browser extensions).
+  - Cross-platform HTTP bridge (`0.0.0.0:8766`) enabled on both Windows and macOS.
 
 ### Changed
 - Modularized `focusgrow-app` into clean `app/*`, `ui/*`, and `platform/*` modules.

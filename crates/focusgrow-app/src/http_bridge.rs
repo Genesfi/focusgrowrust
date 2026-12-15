@@ -7,11 +7,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 /// Posted to `main_hwnd` when the HTTP `:8766` bridge receives a pass grant or tab event.
+#[cfg(windows)]
 pub const WM_BRIDGE_EVENT: u32 = WM_APP + 13;
+
+pub type BridgeNotifier = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeCommand {
@@ -54,7 +59,20 @@ pub struct HttpBridgeServer {
 }
 
 impl HttpBridgeServer {
+    #[cfg(windows)]
     pub fn start(notify_hwnd: HWND) -> Self {
+        let hwnd_raw = notify_hwnd.0 as isize;
+        Self::start_with_notifier(Arc::new(move || unsafe {
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as *mut _)),
+                WM_BRIDGE_EVENT,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }))
+    }
+
+    pub fn start_with_notifier(notifier: BridgeNotifier) -> Self {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Mutex::new(BridgeShared::default()));
 
@@ -63,14 +81,13 @@ impl HttpBridgeServer {
             .ok();
         let bound_port = if listener.is_some() { 8766 } else { 0 };
 
-        let hwnd_raw = notify_hwnd.0 as isize;
         let stop_clone = Arc::clone(&stop_flag);
         let shared_clone = Arc::clone(&shared);
 
         let handle = listener.map(|sock| {
             let _ = sock.set_nonblocking(true);
             thread::spawn(move || {
-                run_server_loop(sock, hwnd_raw, stop_clone, shared_clone);
+                run_server_loop(sock, notifier, stop_clone, shared_clone);
             })
         });
 
@@ -115,7 +132,7 @@ impl Drop for HttpBridgeServer {
 
 fn run_server_loop(
     listener: TcpListener,
-    hwnd_raw: isize,
+    notifier: BridgeNotifier,
     stop: Arc<AtomicBool>,
     shared: Arc<Mutex<BridgeShared>>,
 ) {
@@ -123,7 +140,7 @@ fn run_server_loop(
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-                handle_client(&mut stream, hwnd_raw, &shared);
+                handle_client(&mut stream, &notifier, &shared);
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(60));
@@ -135,7 +152,7 @@ fn run_server_loop(
     }
 }
 
-fn handle_client(stream: &mut TcpStream, hwnd_raw: isize, shared: &Arc<Mutex<BridgeShared>>) {
+fn handle_client(stream: &mut TcpStream, notifier: &BridgeNotifier, shared: &Arc<Mutex<BridgeShared>>) {
     let mut buf = [0u8; 8192];
     let n = match stream.read(&mut buf) {
         Ok(n) if n > 0 => n,
@@ -173,7 +190,7 @@ fn handle_client(stream: &mut TcpStream, hwnd_raw: isize, shared: &Arc<Mutex<Bri
     if first_line.starts_with("POST /grant") {
         if let Some((domain, minutes)) = parse_grant_body(body) {
             queue_command(
-                hwnd_raw,
+                notifier,
                 shared,
                 BridgeCommand::GrantPass { domain, minutes },
             );
@@ -186,7 +203,7 @@ fn handle_client(stream: &mut TcpStream, hwnd_raw: isize, shared: &Arc<Mutex<Bri
     if let Some(check) = parse_tab_check_body(body) {
         if check.grant_pass == Some(true) && !check.domain.is_empty() {
             queue_command(
-                hwnd_raw,
+                notifier,
                 shared,
                 BridgeCommand::GrantPass {
                     domain: check.domain.clone(),
@@ -198,7 +215,7 @@ fn handle_client(stream: &mut TcpStream, hwnd_raw: isize, shared: &Arc<Mutex<Bri
         let tab_title = check.title.unwrap_or_default();
         if !check.domain.is_empty() {
             queue_command(
-                hwnd_raw,
+                notifier,
                 shared,
                 BridgeCommand::ActiveTab {
                     url: tab_url.clone(),
@@ -243,13 +260,11 @@ fn handle_client(stream: &mut TcpStream, hwnd_raw: isize, shared: &Arc<Mutex<Bri
     write_json_response(stream, 200, "OK", r#"{"status":"ok"}"#);
 }
 
-fn queue_command(hwnd_raw: isize, shared: &Arc<Mutex<BridgeShared>>, cmd: BridgeCommand) {
+fn queue_command(notifier: &BridgeNotifier, shared: &Arc<Mutex<BridgeShared>>, cmd: BridgeCommand) {
     if let Ok(mut guard) = shared.lock() {
         guard.incoming.push_back(cmd);
     }
-    unsafe {
-        let _ = PostMessageW(Some(HWND(hwnd_raw as *mut _)), WM_BRIDGE_EVENT, WPARAM(0), LPARAM(0));
-    }
+    notifier();
 }
 
 fn evaluate_domain_status(

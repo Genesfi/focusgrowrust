@@ -23,8 +23,10 @@ else
 fi
 
 chmod +x "$MACOS_DIR/FocusGrow"
-mkdir -p "$RES_DIR"
+mkdir -p "$RES_DIR/extensions"
 cp "$ROOT_DIR/macos/Info.plist" "$CONTENTS_DIR/Info.plist"
+cp -R "$ROOT_DIR/bin/extension-focusgrow" "$RES_DIR/extensions/extension-focusgrow"
+cp -R "$ROOT_DIR/bin/extension-ytmpx" "$RES_DIR/extensions/extension-ytmpx"
 
 ICON_SRC="$ROOT_DIR/ui/icon.png"
 if [[ -f "$ICON_SRC" ]] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then

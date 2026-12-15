@@ -34,6 +34,9 @@ jobs:
           Copy-Item target/release/FocusGrow.exe dist/windows/FocusGrow.exe
           Copy-Item LICENSE dist/windows/LICENSE
           Copy-Item README.md dist/windows/README.md
+          New-Item -ItemType Directory -Force -Path dist/windows/extensions | Out-Null
+          Copy-Item -Recurse -Force bin/extension-focusgrow dist/windows/extensions/extension-focusgrow
+          Copy-Item -Recurse -Force bin/extension-ytmpx dist/windows/extensions/extension-ytmpx
           Compress-Archive -Path dist/windows/* -DestinationPath dist/FocusGrow-windows-x86_64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
@@ -59,9 +62,14 @@ jobs:
           ./macos/bundle.sh
       - name: Package macOS ZIP & DMG
         run: |
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent target/macos/FocusGrow.app dist/FocusGrow-macos-universal.zip
-          hdiutil create -volname "FocusGrow" -srcfolder target/macos/FocusGrow.app -ov -format UDZO dist/FocusGrow-macos-universal.dmg
+          mkdir -p dist/macos-stage/extensions
+          cp -R target/macos/FocusGrow.app dist/macos-stage/FocusGrow.app
+          cp -R bin/extension-focusgrow dist/macos-stage/extensions/extension-focusgrow
+          cp -R bin/extension-ytmpx dist/macos-stage/extensions/extension-ytmpx
+          cp LICENSE dist/macos-stage/LICENSE
+          cp README.md dist/macos-stage/README.md
+          ditto -c -k --sequesterRsrc dist/macos-stage dist/FocusGrow-macos-universal.zip
+          hdiutil create -volname "FocusGrow" -srcfolder dist/macos-stage -ov -format UDZO dist/FocusGrow-macos-universal.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos-artifacts

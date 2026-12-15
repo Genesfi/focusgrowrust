@@ -7,7 +7,6 @@ mod app_guard;
 mod file_dialog;
 #[cfg(windows)]
 mod health_hud;
-#[cfg(windows)]
 mod http_bridge;
 #[cfg(windows)]
 mod overlay;

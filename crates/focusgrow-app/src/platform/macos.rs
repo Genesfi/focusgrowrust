@@ -14,6 +14,7 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
+use crate::http_bridge::{BridgeCommand, HttpBridgeServer};
 use crate::platform::macos_guard::{
     active_foreground_app, close_app_gracefully, enumerate_running_apps,
     install_workspace_activation_hook, system_idle_seconds, MacForegroundAppInfo,
@@ -29,10 +30,15 @@ use crate::ytmpx::PlaybackState;
 pub fn run_app() -> Result<()> {
     let event_loop = EventLoop::<MacUserEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
+    let proxy_guard = proxy.clone();
     install_workspace_activation_hook(move || {
-        let _ = proxy.send_event(MacUserEvent::ForegroundAppChanged);
+        let _ = proxy_guard.send_event(MacUserEvent::ForegroundAppChanged);
     });
-    let mut app = MacApp::new();
+    let proxy_bridge = proxy.clone();
+    let http_bridge = HttpBridgeServer::start_with_notifier(Arc::new(move || {
+        let _ = proxy_bridge.send_event(MacUserEvent::BridgeEvent);
+    }));
+    let mut app = MacApp::new(http_bridge);
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -40,6 +46,7 @@ pub fn run_app() -> Result<()> {
 #[derive(Debug, Clone, Copy)]
 enum MacUserEvent {
     ForegroundAppChanged,
+    BridgeEvent,
 }
 
 fn approx_iso_date_utc() -> (String, usize) {
@@ -98,11 +105,13 @@ struct MacApp {
     plant_sway_phase: f32,
     running_apps: Vec<MacForegroundAppInfo>,
     active_exe: String,
+    active_domain: String,
+    http_bridge: HttpBridgeServer,
     update_status: UpdateStatus,
 }
 
 impl MacApp {
-    fn new() -> Self {
+    fn new(http_bridge: HttpBridgeServer) -> Self {
         let config = AppConfig::load();
         let (today_date, cur_hour) = approx_iso_date_utc();
         let stats = DailyStats::load(&today_date);
@@ -149,8 +158,31 @@ impl MacApp {
             plant_sway_phase: 0.0,
             running_apps,
             active_exe: String::new(),
+            active_domain: String::new(),
+            http_bridge,
             update_status: UpdateStatus::Idle,
         }
+    }
+
+    fn sync_bridge_snapshot(&self) {
+        let is_focusing_unpaused =
+            self.timer.phase() == SessionPhase::Focusing && !self.timer.is_paused();
+        let sites_json =
+            serde_json::to_string(&self.config.restricted_sites).unwrap_or_else(|_| "[]".into());
+        let state_json = serde_json::json!({
+            "phase": format!("{:?}", self.timer.phase()),
+            "isRunning": self.timer.is_running(),
+            "remainingSec": self.timer.remaining_sec(),
+        })
+        .to_string();
+        self.http_bridge.update_snapshot(
+            sites_json,
+            state_json,
+            is_focusing_unpaused,
+            self.config.restricted_sites.clone(),
+            self.config.productive_browser_keywords.clone(),
+            Vec::new(),
+        );
     }
 
     fn refresh_running_apps(&mut self) {
@@ -316,11 +348,11 @@ impl MacApp {
             local_date_text: &self.today_date,
             prayer_view_idx: None,
             prayer_times: &[],
-            bridge_port: 0,
+            bridge_port: self.http_bridge.bound_port,
             lan_ip: "127.0.0.1",
             qr_matrix: None,
             active_exe: &self.active_exe,
-            active_domain: "",
+            active_domain: &self.active_domain,
             active_pass_count: 0,
             site_input_focused: false,
             site_input_query: "",
@@ -531,6 +563,18 @@ impl ApplicationHandler<MacUserEvent> for MacApp {
         match event {
             MacUserEvent::ForegroundAppChanged => {
                 self.check_foreground_guard();
+                self.sync_bridge_snapshot();
+                if let Some(win) = &self.window {
+                    win.request_redraw();
+                }
+            }
+            MacUserEvent::BridgeEvent => {
+                for cmd in self.http_bridge.drain_commands() {
+                    if let BridgeCommand::ActiveTab { domain, .. } = cmd {
+                        self.active_domain = domain;
+                    }
+                }
+                self.sync_bridge_snapshot();
                 if let Some(win) = &self.window {
                     win.request_redraw();
                 }
