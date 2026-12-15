@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Tests
+        run: cargo test --workspace
+      - name: Build Release Binary
+        run: cargo build --release --package focusgrow-app
+      - name: Package Windows Artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
+          Copy-Item target/release/FocusGrow.exe dist/FocusGrow-windows-x86_64.exe
+          Copy-Item target/release/FocusGrow.exe dist/windows/FocusGrow.exe
+          Copy-Item LICENSE dist/windows/LICENSE
+          Copy-Item README.md dist/windows/README.md
+          Compress-Archive -Path dist/windows/* -DestinationPath dist/FocusGrow-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            dist/FocusGrow-windows-x86_64.exe
+            dist/FocusGrow-windows-x86_64.zip
+
+  build-macos:
+    name: Build macOS (Universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Tests
+        run: cargo test --workspace
+      - name: Bundle FocusGrow.app (Universal)
+        run: |
+          chmod +x macos/bundle.sh
+          ./macos/bundle.sh
+      - name: Package macOS ZIP & DMG
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent target/macos/FocusGrow.app dist/FocusGrow-macos-universal.zip
+          hdiutil create -volname "FocusGrow" -srcfolder target/macos/FocusGrow.app -ov -format UDZO dist/FocusGrow-macos-universal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: |
+            dist/FocusGrow-macos-universal.zip
+            dist/FocusGrow-macos-universal.dmg
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Extract Release Notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md && [ -s release_notes.md ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+            printf "Release %s\n\nSee CHANGELOG.md for full details.\n" "$TAG" > release_notes.md
+          fi
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.notes.outputs.tag }}
+          name: FocusGrow ${{ steps.notes.outputs.tag }}
+          body_path: release_notes.md
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: |
+            artifacts/windows-artifacts/*
+            artifacts/macos-artifacts/*
