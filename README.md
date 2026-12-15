@@ -2,20 +2,20 @@
 
 <p align="center">
   <img src="ui/icon.png" width="88" height="88" alt="FocusGrow Logo" /><br>
-  <b>A lightweight, hardware-accelerated Windows desktop productivity suite featuring Dual Focus modes, real-time app &amp; website blocking, Spotify &amp; YouTube Music vinyl sync, offline procedural soundscapes, automated prayer times schedule enforcement, and productivity analytics.</b>
+  <b>A lightweight, hardware-accelerated desktop productivity suite for Windows &amp; macOS featuring Dual Focus modes, real-time app &amp; website blocking, Spotify &amp; YouTube Music vinyl sync, offline procedural soundscapes, automated prayer times schedule enforcement, and productivity analytics.</b>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform">
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS%2012%2B-0078D6?logo=apple" alt="Platform">
   <img src="https://img.shields.io/badge/Language-Rust%202021-orange?logo=rust" alt="Rust">
-  <img src="https://img.shields.io/badge/Graphics-Direct2D%20%2B%20DirectComposition-blueviolet" alt="Direct2D">
+  <img src="https://img.shields.io/badge/Graphics-Direct2D%20%7C%20Skia%20(tiny--skia)-blueviolet" alt="Graphics">
   <img src="https://img.shields.io/badge/Memory-~10%20MB%20PiP%20%7C%20~15%20MB%20Full-brightgreen" alt="Memory ~10 MB PiP | ~15 MB Full">
-  <img src="https://img.shields.io/badge/Audio-WASAPI%20Synth-green" alt="WASAPI">
+  <img src="https://img.shields.io/badge/Audio-WASAPI%20%7C%20cpal%20CoreAudio-green" alt="Audio">
   <img src="https://img.shields.io/badge/Media%20Sync-Spotify%20%7C%20YT%20Music-1DB954?logo=spotify" alt="Media Sync">
   <img src="https://img.shields.io/badge/License-GPLv3-blue" alt="License: GPL-3.0">
 </p>
 
-> ⚡ **Ultra-Lightweight Footprint:** Built in pure native Rust + Direct2D with zero WebView/Electron overhead — FocusGrow uses **only ~10 MB RAM in PiP mode** and **~15 MB RAM in full dashboard mode** (compared to **~50 MB** for the built-in Windows Clock/Timer app), making it ideal as an always-on desktop focus timer.
+> ⚡ **Ultra-Lightweight Footprint:** Built in pure native Rust (`Direct2D` on Windows, `SkiaCanvas` + `winit`/`softbuffer` on macOS) with zero WebView/Electron overhead — FocusGrow uses **only ~10 MB RAM in PiP mode** and **~15 MB RAM in full dashboard mode** (compared to **~50 MB** for the built-in Windows Clock/Timer app), making it ideal as an always-on desktop focus timer.
 
 ---
 
@@ -134,43 +134,60 @@
 | Crate | Purpose | Modules |
 | :--- | :--- | :--- |
 | **`focusgrow-core`** | Domain state, timer, stats, prayer & config | `config.rs`, `timer.rs`, `stats.rs`, `guard.rs`, `prayer.rs`, `gif_store.rs`, `migrate.rs` |
-| **`focusgrow-gfx`** | D3D11 / D2D1 / DirectComposition & WIC | `dcomp.rs`, `gif_decoder.rs`, `color_extract.rs`, `vinyl_renderer.rs` |
-| **`focusgrow-audio`** | Shared-mode WASAPI synth & chimes | `wasapi.rs`, `synth.rs` |
-| **`focusgrow-app`** | Native Win32 app, UI, overlays & bridges | `main.rs`, `ui.rs`, `app_guard.rs`, `smtc.rs`, `overlay.rs`, `health_hud.rs`, `peeking_vinyl.rs`, `http_bridge.rs`, `ytmpx.rs`, `qr.rs`, `file_dialog.rs`, `tray.rs` |
+| **`focusgrow-gfx`** | Cross-platform `CanvasBackend`, D2D/DirectComposition & Skia | `canvas.rs`, `d2d_canvas.rs`, `skia_canvas.rs`, `dcomp.rs`, `gif_decoder.rs`, `color_extract.rs`, `vinyl_renderer.rs` |
+| **`focusgrow-audio`** | Cross-platform `cpal` CoreAudio/WASAPI synth & chimes | `lib.rs`, `cpal_output.rs`, `wasapi.rs`, `synth.rs` |
+| **`focusgrow-app`** | Desktop app, `CanvasBackend` UI, platform shells & bridges | `main.rs`, `app/*`, `ui/*`, `platform/*`, `app_guard.rs`, `smtc.rs`, `overlay.rs`, `health_hud.rs`, `peeking_vinyl.rs`, `http_bridge.rs`, `ytmpx.rs`, `qr.rs`, `file_dialog.rs`, `tray.rs` |
 
 ---
 
 ## 🛠️ Build, Test & Run
 
-### Prerequisites
+### Prebuilt Releases
+Download ready-to-run **Windows (`.exe` / `.zip`)** and **macOS Universal (`.dmg` / `.zip` for Apple Silicon & Intel)** builds from the [GitHub Releases](../../releases) page. See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+### Windows Prerequisites & Commands
 - **Windows 10 / Windows 11 (x64)**
 - **Rust toolchain** (`stable-x86_64-pc-windows-msvc`) with Visual Studio Build Tools (MSVC + Windows SDK)
 
-### Commands
 ```powershell
-# Run unit tests
-cargo test
+# Run workspace unit tests
+cargo test --workspace
 
 # Build optimized release binary
-cargo build --release
-
-# Output binary:
-# target\release\FocusGrow.exe
+cargo build --release --package focusgrow-app
+# Output: target\release\FocusGrow.exe
 
 # Build complete Windows installer with Inno Setup 6:
 .\build_installer.bat
-# Output installer:
-# dist\FocusGrow_Setup_v1.0.0.exe
+# Output: dist\FocusGrow_Setup_v1.0.0.exe
+```
+
+### macOS Prerequisites & Commands
+- **macOS 12+** (Apple Silicon `aarch64-apple-darwin` & Intel `x86_64-apple-darwin`)
+- **Rust toolchain** + Xcode Command Line Tools (`xcode-select --install`)
+
+```bash
+# Run workspace unit tests
+cargo test --workspace
+
+# Build Universal FocusGrow.app bundle (Apple Silicon + Intel)
+chmod +x macos/bundle.sh
+./macos/bundle.sh
+# Output: target/macos/FocusGrow.app
 ```
 
 ---
 
 ## 📁 Local Storage
 
-All data is stored locally under `%LocalAppData%\FocusGrow\`:
+All data is stored locally under:
+- **Windows:** `%LocalAppData%\FocusGrow\`
+- **macOS:** `~/Library/Application Support/FocusGrow/`
+
+Contents:
 - `config.json` — Timer preferences, theme, blocked apps/sites, audio mix, and prayer coordinates/offset.
 - `stats.json` — Daily/hourly focus logs, work windows, and streak state.
-- `gifs\` — Local animated GIF library.
+- `gifs/` — Local animated GIF library.
 
 Legacy WebView2 `focusgrow_data.json` data is imported automatically on first run.
 
