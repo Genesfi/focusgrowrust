@@ -27,3 +27,8 @@ windows-numerics.workspace = true
 softbuffer.workspace = true
 winit.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.5"
+objc2-app-kit = { version = "0.2.2", features = ["NSWorkspace", "NSRunningApplication"] }
+objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSString", "NSURL", "NSNotification", "NSObject"] }
+

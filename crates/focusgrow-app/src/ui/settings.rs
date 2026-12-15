@@ -379,7 +379,7 @@ fn draw_settings_appearance(
 
             let thumb_size = 72.0f32;
             let thumb_r = RectF { x: p3x + (p3w - thumb_size) * 0.5, y: y3, w: thumb_size, h: thumb_size };
-            if view.gif_anim.is_some() {
+            if view.has_gif() {
                 let opacity = (view.config.gif_opacity as f32 / 100.0).clamp(0.15, 1.0);
                 let is_circle = view.config.gif_display_mode == GifDisplayMode::Circle;
                 media_hook(SettingsMediaHook::GifThumb { rect: thumb_r, circle: is_circle, opacity })?;

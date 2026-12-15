@@ -198,7 +198,7 @@ pub(super) fn render_pip_capsule_ui(
     }
 
     // 1c. YouTube Music Album Art Full-Capsule Background
-    if view.config.pip_capsule_album_bg && view.cover_bitmap.is_some() {
+    if view.config.pip_capsule_album_bg && view.has_cover() {
         let opacity = (view.config.pip_capsule_album_opacity as f32 / 100.0).clamp(0.05, 1.0);
         let _ = media_hook(PipMediaHook::CapsuleBg {
             capsule,
@@ -222,7 +222,7 @@ pub(super) fn render_pip_capsule_ui(
 
     let mut drew_avatar = false;
     if view.config.ambient_mode == AmbientMode::Custom
-        && view.gif_anim.is_some_and(|a| !a.frames.is_empty())
+        && view.has_gif()
     {
         drew_avatar = media_hook(PipMediaHook::AvatarGif {
             rect: gif_r,

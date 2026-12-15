@@ -115,17 +115,17 @@ flowchart TD
 - [x] **4.3**: Implementasikan Floating PiP dasar (`with_decorations(false)`, `with_transparent(true)`, `WindowLevel::AlwaysOnTop` saat PiP aktif).
 
 ### 📌 Fase 5: Porting Distraction Guard (`app_guard.rs`)
-- [ ] **5.1**: Buat modul `app_guard/macos.rs` menggunakan `objc2-app-kit`.
-- [ ] **5.2**: Implementasikan hook aktivasi aplikasi (`NSWorkspaceDidActivateApplicationNotification`).
-- [ ] **5.3**: Implementasikan fungsi idle time dan force close via Cocoa.
+- [x] **5.1**: Buat modul `platform/macos_guard.rs` menggunakan `objc2-app-kit`.
+- [x] **5.2**: Implementasikan hook aktivasi aplikasi (`NSWorkspaceDidActivateApplicationNotification`).
+- [x] **5.3**: Implementasikan fungsi idle time (`CGEventSourceSecondsSinceLastEventType`) dan force close (`NSRunningApplication::terminate`) via Cocoa.
 
 ### 📌 Fase 6: Packaging & Distribusi macOS (`FocusGrow.app`)
 Mengadopsi struktur `macos/` dari `ytm-rs`:
-- [ ] **6.1**: Buat `macos/Info.plist`:
+- [x] **6.1**: Buat `macos/Info.plist`:
   - Identifier: `com.focusgrow.app`
   - Hak akses: Accessibility API (`NSAccessibilityUsageDescription`) untuk distraction guard.
-- [ ] **6.2**: Buat skrip `macos/bundle.sh`:
-  - Build target: `cargo build --release --target aarch64-apple-darwin` (Apple Silicon) & `x86_64-apple-darwin` (Intel).
+- [x] **6.2**: Buat skrip `macos/bundle.sh`:
+  - Build target: `cargo build --release --target aarch64-apple-darwin` (Apple Silicon) & `x86_64-apple-darwin` (Intel) dengan fallback single-arch host.
   - Susun direktori bundle: `FocusGrow.app/Contents/MacOS` dan `FocusGrow.app/Contents/Resources`.
   - Buat icon `.icns` dari `ui/icon.png` via `sips` dan `iconutil`.
   - Ad-hoc codesign: `codesign --force --sign - FocusGrow.app`.

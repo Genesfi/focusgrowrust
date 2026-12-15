@@ -14,19 +14,32 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
+use crate::platform::macos_guard::{
+    active_foreground_app, close_app_gracefully, enumerate_running_apps,
+    install_workspace_activation_hook, system_idle_seconds, MacForegroundAppInfo,
+};
 use crate::ui::{
     build_site_entries, compute_layout, period_app_breakdown, render_ui_canvas, AppFilter,
     AppSort, ControlId, DayPeriod, GuardTab, LayoutQuery, NumericEditField, RenderView,
-    SettingsTab, StatsPeriod, UiLayout,
+    RunningAppView, SettingsTab, StatsPeriod, UiLayout,
 };
 use crate::updater::UpdateStatus;
 use crate::ytmpx::PlaybackState;
 
 pub fn run_app() -> Result<()> {
-    let event_loop = EventLoop::new()?;
+    let event_loop = EventLoop::<MacUserEvent>::with_user_event().build()?;
+    let proxy = event_loop.create_proxy();
+    install_workspace_activation_hook(move || {
+        let _ = proxy.send_event(MacUserEvent::ForegroundAppChanged);
+    });
     let mut app = MacApp::new();
     event_loop.run_app(&mut app)?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy)]
+enum MacUserEvent {
+    ForegroundAppChanged,
 }
 
 fn approx_iso_date_utc() -> (String, usize) {
@@ -83,6 +96,8 @@ struct MacApp {
     last_tick: Instant,
     wave_phase: f32,
     plant_sway_phase: f32,
+    running_apps: Vec<MacForegroundAppInfo>,
+    active_exe: String,
     update_status: UpdateStatus,
 }
 
@@ -98,6 +113,7 @@ impl MacApp {
             config.skip_breaks,
         );
         let audio = AudioEngine::start(&config.ambient);
+        let running_apps = enumerate_running_apps();
         Self {
             window: None,
             context: None,
@@ -131,7 +147,31 @@ impl MacApp {
             last_tick: Instant::now(),
             wave_phase: 0.0,
             plant_sway_phase: 0.0,
+            running_apps,
+            active_exe: String::new(),
             update_status: UpdateStatus::Idle,
+        }
+    }
+
+    fn refresh_running_apps(&mut self) {
+        self.running_apps = enumerate_running_apps();
+    }
+
+    fn check_foreground_guard(&mut self) {
+        let Some(fg) = active_foreground_app() else {
+            return;
+        };
+        self.active_exe = fg.exe_name.clone();
+        if self.timer.phase() == SessionPhase::Focusing && !self.config.is_health_mode {
+            let low = fg.exe_name.to_ascii_lowercase();
+            let is_blocked = self
+                .config
+                .blacklisted_apps
+                .iter()
+                .any(|b| b.eq_ignore_ascii_case(&low));
+            if is_blocked {
+                let _ = close_app_gracefully(fg.pid);
+            }
         }
     }
 
@@ -201,6 +241,24 @@ impl MacApp {
         let yesterday_mins = self.stats.day_minutes(&yest_date, &self.today_date);
         let streak_days = self.stats.streak_days;
         let edit_ref = self.active_num_edit.as_ref().map(|(f, s)| (*f, s.as_str()));
+        let running_views: Vec<RunningAppView<'_>> = self
+            .running_apps
+            .iter()
+            .map(|a| {
+                let low = a.exe_name.to_ascii_lowercase();
+                let blocked = self
+                    .config
+                    .blacklisted_apps
+                    .iter()
+                    .any(|b| b.eq_ignore_ascii_case(&low));
+                RunningAppView {
+                    exe_name: &a.exe_name,
+                    title: &a.title,
+                    blocked,
+                }
+            })
+            .collect();
+        let total_matching_apps = running_views.len();
 
         let view = RenderView {
             config: &self.config,
@@ -213,7 +271,7 @@ impl MacApp {
             ambient_muted: self.audio.is_master_muted(),
             in_card_vinyl_angle: 0.0,
             track: None,
-            playback: PlaybackState::default(),
+            playback: PlaybackState::Stopped,
             ytmpx_connected: false,
             effective_accent: &self.config.accent_color,
             ends_at_text: "--:--",
@@ -223,9 +281,9 @@ impl MacApp {
             app_sort: self.app_sort,
             search_query: "",
             search_focused: false,
-            running_apps: &[],
+            running_apps: &running_views,
             app_scroll: 0,
-            total_matching_apps: 0,
+            total_matching_apps,
             settings_tab: self.settings_tab,
             settings_scroll: self.settings_scroll,
             show_ambient_mixer: self.show_ambient_mixer,
@@ -261,7 +319,7 @@ impl MacApp {
             bridge_port: 0,
             lan_ip: "127.0.0.1",
             qr_matrix: None,
-            active_exe: "",
+            active_exe: &self.active_exe,
             active_domain: "",
             active_pass_count: 0,
             site_input_focused: false,
@@ -294,7 +352,7 @@ impl MacApp {
             h: h_dip,
             config: &self.config,
             guard_tab: self.guard_tab,
-            visible_app_rows: 0,
+            visible_app_rows: running_views.len(),
             site_rows,
             site_scroll: self.site_scroll,
             settings_tab: self.settings_tab,
@@ -401,9 +459,29 @@ impl MacApp {
                 self.config.skip_breaks = !self.config.skip_breaks;
                 self.sync_idle_schedule();
             }
-            ControlId::BtnTabApps => self.guard_tab = GuardTab::BlockedApps,
-            ControlId::BtnTabSites => self.guard_tab = GuardTab::RestrictedSites,
-            ControlId::BtnTabPrayer => self.guard_tab = GuardTab::PrayerTimes,
+            ControlId::BtnGuardTabApps => {
+                self.guard_tab = GuardTab::BlockedApps;
+                self.refresh_running_apps();
+            }
+            ControlId::BtnGuardRefreshApps => self.refresh_running_apps(),
+            ControlId::GuardAppToggle(idx) => {
+                if let Some(app) = self.running_apps.get(idx) {
+                    let low = app.exe_name.to_ascii_lowercase();
+                    if let Some(pos) = self
+                        .config
+                        .blacklisted_apps
+                        .iter()
+                        .position(|b| b.eq_ignore_ascii_case(&low))
+                    {
+                        self.config.blacklisted_apps.remove(pos);
+                    } else {
+                        self.config.blacklisted_apps.push(low);
+                    }
+                    let _ = self.config.save();
+                }
+            }
+            ControlId::BtnGuardTabSites => self.guard_tab = GuardTab::RestrictedSites,
+            ControlId::BtnGuardTabPrayer => self.guard_tab = GuardTab::PrayerTimes,
             ControlId::BtnTopToolbarSound => {
                 self.show_ambient_mixer = !self.show_ambient_mixer;
                 self.settings_tab = None;
@@ -448,7 +526,18 @@ impl MacApp {
     }
 }
 
-impl ApplicationHandler for MacApp {
+impl ApplicationHandler<MacUserEvent> for MacApp {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: MacUserEvent) {
+        match event {
+            MacUserEvent::ForegroundAppChanged => {
+                self.check_foreground_guard();
+                if let Some(win) = &self.window {
+                    win.request_redraw();
+                }
+            }
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -533,18 +622,19 @@ impl ApplicationHandler for MacApp {
         if now.duration_since(self.last_tick) >= Duration::from_millis(200) {
             self.last_tick = now;
             if self.timer.is_running() {
-                let tick = self.timer.tick(now);
+                if system_idle_seconds() < 300 {
+                    let tick = self.timer.tick(now);
+                    if tick.changed && self.timer.phase() == SessionPhase::Focusing {
+                        self.stats.record_focus_second(&self.today_date);
+                    }
+                    if tick.phase_completed.is_some() {
+                        self.audio.play_notification(&self.config.focus_sound, None);
+                    }
+                } else {
+                    self.timer.refresh_tick_anchor(now);
+                }
                 self.wave_phase = (self.wave_phase + 0.08) % std::f32::consts::TAU;
                 self.plant_sway_phase = (self.plant_sway_phase + 0.05) % std::f32::consts::TAU;
-                if tick.elapsed_focus_second {
-                    self.stats.record_focus_second(&self.today_date);
-                }
-                if tick.phase_changed {
-                    self.audio.play_notification(
-                        &self.config.sound_style,
-                        self.config.custom_sound_path.as_deref(),
-                    );
-                }
                 if let Some(win) = &self.window {
                     win.request_redraw();
                 }

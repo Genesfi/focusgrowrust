@@ -541,6 +541,30 @@ pub struct RenderView<'a> {
     pub update_status: &'a crate::updater::UpdateStatus,
 }
 
+impl<'a> RenderView<'a> {
+    pub(super) fn has_cover(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.cover_bitmap.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    pub(super) fn has_gif(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.gif_anim.is_some_and(|a| !a.frames.is_empty())
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+}
+
 pub struct LayoutQuery<'a> {
     pub w: f32,
     pub h: f32,

@@ -1,36 +1,58 @@
+#[cfg(windows)]
 use std::collections::VecDeque;
+#[cfg(windows)]
 use std::net::{TcpListener, TcpStream};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{mpsc, Arc, Mutex};
+#[cfg(windows)]
 use std::thread::{self, JoinHandle};
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use base64::engine::general_purpose::STANDARD;
+#[cfg(windows)]
 use base64::Engine as _;
-use focusgrow_gfx::{decode_image_bytes, DecodedFrame};
+#[cfg(windows)]
+use focusgrow_gfx::decode_image_bytes;
+use focusgrow_gfx::DecodedFrame;
 use serde::Deserialize;
+#[cfg(windows)]
 use tungstenite::stream::MaybeTlsStream;
+#[cfg(windows)]
 use tungstenite::{accept, client, Error as WsError, Message, WebSocket};
+#[cfg(windows)]
 use windows::core::PCWSTR;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::Networking::WinInet::{
     InternetCloseHandle, InternetOpenUrlW, InternetOpenW, InternetReadFile,
     INTERNET_FLAG_IGNORE_CERT_CN_INVALID, INTERNET_FLAG_IGNORE_CERT_DATE_INVALID,
     INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE,
     INTERNET_OPEN_TYPE_PRECONFIG,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_VOLUME_DOWN, VK_VOLUME_UP,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 /// Posted to the main HWND when YTMPX state or decoded cover art updates arrive.
+#[cfg(windows)]
 pub const WM_YTMPX_EVENT: u32 = WM_APP + 10;
 
+#[cfg(windows)]
 const YTMPX_WS_URL: &str = "ws://127.0.0.1:8765";
+#[cfg(windows)]
 const RECONNECT_DELAY: Duration = Duration::from_secs(3);
+#[cfg(windows)]
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +84,7 @@ impl MediaCommand {
         }
     }
 
+    #[cfg(windows)]
     fn fallback_vk(self) -> Option<VIRTUAL_KEY> {
         match self {
             Self::Prev => Some(VK_MEDIA_PREV_TRACK),
@@ -149,6 +172,7 @@ pub enum YtmpxUpdate {
 }
 
 /// Manages WebSocket sync to YTMPX (`ws://127.0.0.1:8765`) and async album cover fetching.
+#[cfg(windows)]
 pub struct YtmpxBridge {
     stop_flag: Arc<AtomicBool>,
     connected: Arc<AtomicBool>,
@@ -159,6 +183,7 @@ pub struct YtmpxBridge {
     _cover_thread: Option<JoinHandle<()>>,
 }
 
+#[cfg(windows)]
 impl YtmpxBridge {
     pub fn start(notify_hwnd: HWND, updates: Arc<Mutex<VecDeque<YtmpxUpdate>>>) -> Self {
         let stop_flag = Arc::new(AtomicBool::new(false));
@@ -210,12 +235,14 @@ impl YtmpxBridge {
     }
 }
 
+#[cfg(windows)]
 impl Drop for YtmpxBridge {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Relaxed);
     }
 }
 
+#[cfg(windows)]
 fn push_update(hwnd_raw: isize, updates: &Arc<Mutex<VecDeque<YtmpxUpdate>>>, item: YtmpxUpdate) {
     if let Ok(mut guard) = updates.lock() {
         guard.push_back(item);
@@ -225,6 +252,7 @@ fn push_update(hwnd_raw: isize, updates: &Arc<Mutex<VecDeque<YtmpxUpdate>>>, ite
     }
 }
 
+#[cfg(windows)]
 fn run_ws_loop(
     hwnd_raw: isize,
     stop: Arc<AtomicBool>,
@@ -241,6 +269,7 @@ fn run_ws_loop(
 }
 
 #[allow(dead_code)]
+#[cfg(windows)]
 fn run_server_loop(
     listener: TcpListener,
     hwnd_raw: isize,
@@ -346,6 +375,7 @@ fn run_server_loop(
     }
 }
 
+#[cfg(windows)]
 fn run_client_loop(
     hwnd_raw: isize,
     stop: Arc<AtomicBool>,
@@ -426,6 +456,7 @@ fn run_client_loop(
     }
 }
 
+#[cfg(windows)]
 fn handle_parsed_message(
     hwnd_raw: isize,
     parsed: ParsedWsMessage,
@@ -476,6 +507,7 @@ fn handle_parsed_message(
     }
 }
 
+#[cfg(windows)]
 fn run_cover_loop(
     hwnd_raw: isize,
     stop: Arc<AtomicBool>,
@@ -532,6 +564,7 @@ fn run_cover_loop(
     }
 }
 
+#[cfg(windows)]
 fn fetch_and_decode_cover(art_url: &str) -> Option<DecodedFrame> {
     let clean_url = art_url.trim();
     if clean_url.is_empty() {
@@ -574,6 +607,7 @@ fn fetch_and_decode_cover(art_url: &str) -> Option<DecodedFrame> {
     anim.frames.into_iter().next()
 }
 
+#[cfg(windows)]
 fn fetch_http_bytes(url: &str) -> Option<Vec<u8>> {
     // 1. Try fast in-process WinINet first
     if let Some(bytes) = fetch_wininet_bytes(url) {
@@ -584,6 +618,7 @@ fn fetch_http_bytes(url: &str) -> Option<Vec<u8>> {
     fetch_curl_bytes(url)
 }
 
+#[cfg(windows)]
 fn fetch_wininet_bytes(url: &str) -> Option<Vec<u8>> {
     let agent: Vec<u16> = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FocusGrow/1.0\0".encode_utf16().collect();
     let url_wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
@@ -650,6 +685,7 @@ fn fetch_wininet_bytes(url: &str) -> Option<Vec<u8>> {
     }
 }
 
+#[cfg(windows)]
 fn fetch_curl_bytes(url: &str) -> Option<Vec<u8>> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -677,6 +713,7 @@ fn fetch_curl_bytes(url: &str) -> Option<Vec<u8>> {
     }
 }
 
+#[cfg(windows)]
 fn sleep_interruptible(stop: &AtomicBool, dur: Duration) {
     let steps = (dur.as_millis() / 100).max(1);
     for _ in 0..steps {
@@ -687,6 +724,7 @@ fn sleep_interruptible(stop: &AtomicBool, dur: Duration) {
     }
 }
 
+#[cfg(windows)]
 pub fn send_media_key_fallback(cmd: MediaCommand) {
     let Some(vk) = cmd.fallback_vk() else {
         return;

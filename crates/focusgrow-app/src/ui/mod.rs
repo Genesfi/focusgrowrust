@@ -40,12 +40,17 @@ use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 #[cfg(windows)]
 use d2d_hooks::{render_dashboard_media_hook_d2d, render_pip_media_hook_d2d};
 
+#[allow(unused_imports)]
 pub use guard_panel::build_site_entries;
+#[allow(unused_imports)]
 pub use layout::{blocked_apps_capacity, compute_layout};
+#[allow(unused_imports)]
 pub use share::build_share_report_text;
 #[cfg(windows)]
 pub use share::export_share_card_png;
+#[allow(unused_imports)]
 pub use stats::period_app_breakdown;
+#[allow(unused_imports)]
 pub use types::{
     AppFilter, AppSort, CityEntry, ControlId, DayPeriod, GuardTab, LayoutQuery,
     NumericEditField, RectF, RenderView, RunningAppView, SettingsTab, StatsAppRow, StatsPeriod,

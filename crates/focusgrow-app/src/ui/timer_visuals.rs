@@ -53,44 +53,42 @@ pub(super) fn draw_backdrop_media(
 
     // 1. Custom GIF ambient backdrop
     if view.config.ambient_mode == AmbientMode::Custom {
-        if let Some(anim) = view.gif_anim {
-            if !anim.frames.is_empty() {
-                if draw_full {
-                    let bmp_alpha = if is_pip {
-                        (opacity * 0.92).clamp(0.25, 0.96)
-                    } else {
-                        opacity * 0.72
-                    };
-                    media_hook(TimerMediaHook::GifRect {
-                        rect: area,
-                        radius,
-                        opacity: bmp_alpha,
-                    })?;
-                    draw_rounded_card(
-                        c,
-                        area,
-                        radius,
-                        Color::rgba(10, 10, 14, if is_pip { 0.14 } else { 0.44 }),
-                        Color::TRANSPARENT,
-                        0.0,
-                    )?;
-                } else if !is_pip && view.timer.phase() == SessionPhase::Idle {
-                    media_hook(TimerMediaHook::GifRect {
-                        rect: area,
-                        radius,
-                        opacity: opacity * 0.42,
-                    })?;
-                    draw_rounded_card(
-                        c,
-                        area,
-                        radius,
-                        Color::rgba(16, 16, 20, 0.36),
-                        Color::TRANSPARENT,
-                        0.0,
-                    )?;
-                }
-                return Ok(());
+        if view.has_gif() {
+            if draw_full {
+                let bmp_alpha = if is_pip {
+                    (opacity * 0.92).clamp(0.25, 0.96)
+                } else {
+                    opacity * 0.72
+                };
+                media_hook(TimerMediaHook::GifRect {
+                    rect: area,
+                    radius,
+                    opacity: bmp_alpha,
+                })?;
+                draw_rounded_card(
+                    c,
+                    area,
+                    radius,
+                    Color::rgba(10, 10, 14, if is_pip { 0.14 } else { 0.44 }),
+                    Color::TRANSPARENT,
+                    0.0,
+                )?;
+            } else if !is_pip && view.timer.phase() == SessionPhase::Idle {
+                media_hook(TimerMediaHook::GifRect {
+                    rect: area,
+                    radius,
+                    opacity: opacity * 0.42,
+                })?;
+                draw_rounded_card(
+                    c,
+                    area,
+                    radius,
+                    Color::rgba(16, 16, 20, 0.36),
+                    Color::TRANSPARENT,
+                    0.0,
+                )?;
             }
+            return Ok(());
         }
     }
 
@@ -120,7 +118,7 @@ pub(super) fn draw_backdrop_media(
                 Color::TRANSPARENT,
                 0.0,
             )?;
-        } else if view.cover_bitmap.is_some() {
+        } else if view.has_cover() {
             let alpha = if is_pip { 0.45 } else { 0.24 };
             media_hook(TimerMediaHook::CoverRect {
                 rect: area,
@@ -154,8 +152,8 @@ pub(super) fn draw_focus_ring(
     let draw_full = view.config.gif_display_mode == GifDisplayMode::Full;
     let has_full_media = (view.config.ambient_mode == AmbientMode::Custom
         && draw_full
-        && view.gif_anim.is_some())
-        || (view.config.ambient_mode == AmbientMode::YtMusic && view.cover_bitmap.is_some());
+        && view.has_gif())
+        || (view.config.ambient_mode == AmbientMode::YtMusic && view.has_cover());
     let stroke_w = if is_pip { 4.8 } else { 9.5 };
 
     let arc_ratio = if view.timer.phase() == SessionPhase::Idle {
@@ -176,17 +174,15 @@ pub(super) fn draw_focus_ring(
     if view.config.ambient_mode == AmbientMode::Custom
         && view.config.gif_display_mode == GifDisplayMode::Circle
     {
-        if let Some(anim) = view.gif_anim {
-            if !anim.frames.is_empty() {
-                let inner_r = (r - stroke_w * 0.65).max(16.0);
-                let opacity = (view.config.gif_opacity as f32 / 100.0).clamp(0.15, 1.0);
-                media_hook(TimerMediaHook::GifCircle {
-                    cx,
-                    cy,
-                    radius: inner_r,
-                    opacity,
-                })?;
-            }
+        if view.has_gif() {
+            let inner_r = (r - stroke_w * 0.65).max(16.0);
+            let opacity = (view.config.gif_opacity as f32 / 100.0).clamp(0.15, 1.0);
+            media_hook(TimerMediaHook::GifCircle {
+                cx,
+                cy,
+                radius: inner_r,
+                opacity,
+            })?;
         }
     } else if view.config.ambient_mode == AmbientMode::YtMusic && !draw_full {
         let inner_r = (r - stroke_w * 0.7).max(16.0);

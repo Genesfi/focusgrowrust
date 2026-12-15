@@ -1,12 +1,19 @@
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use std::thread;
 
 use serde::Deserialize;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+#[cfg(windows)]
 pub const WM_APP_UPDATE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 25;
 pub const VERSION_CHECK_URL: &str =
     "https://raw.githubusercontent.com/Genesfi/focusgrowrust/main/version.json";
@@ -41,12 +48,14 @@ pub enum UpdateStatus {
     Error(String),
 }
 
+#[cfg(windows)]
 pub struct AppUpdater {
     status: Arc<Mutex<UpdateStatus>>,
     is_busy: Arc<AtomicBool>,
     notify_hwnd: HWND,
 }
 
+#[cfg(windows)]
 impl AppUpdater {
     pub fn new(notify_hwnd: HWND) -> Self {
         Self {
@@ -148,6 +157,7 @@ impl AppUpdater {
     }
 }
 
+#[cfg(windows)]
 fn notify_ui(hwnd_raw: isize) {
     if hwnd_raw != 0 {
         unsafe {
@@ -161,6 +171,7 @@ fn notify_ui(hwnd_raw: isize) {
     }
 }
 
+#[cfg(windows)]
 fn fetch_version_payload(url: &str) -> Result<RemoteVersionPayload, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -198,6 +209,7 @@ fn fetch_version_payload(url: &str) -> Result<RemoteVersionPayload, String> {
         .map_err(|e| format!("Invalid version format: {}", e))
 }
 
+#[cfg(windows)]
 fn download_file(url: &str, dest: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
