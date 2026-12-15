@@ -5,8 +5,58 @@ use focusgrow_gfx::{
 };
 
 use super::canvas_primitives::draw_rounded_card;
-use super::icons::VectorIcon;
 use super::types::RectF;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum VectorIcon {
+    Minimize,
+    Maximize,
+    Close,
+    CloseSoft,
+    PipPop,
+    CapsulePill,
+    PopOut,
+    Target,
+    Person,
+    Clock,
+    Headphones,
+    Smartphone,
+    #[allow(dead_code)]
+    PictureFrame,
+    Gear,
+    BarChart,
+    Pencil,
+    Shield,
+    Refresh,
+    Search,
+    ChevronUp,
+    ChevronDown,
+    PlayTri,
+    PauseBars,
+    StopSquare,
+    SkipPrev,
+    SkipNext,
+    Keyboard,
+    Flame,
+    Cricket,
+    CloudRain,
+    CloudLightning,
+    Wind,
+    Waves,
+    PulseWave,
+    Moon,
+    Sun,
+    Sunrise,
+    Ban,
+    Globe,
+    Palette,
+    Bell,
+    RingCircle,
+    HourglassMini,
+    BarsMini,
+    DotsMini,
+    OrbitMini,
+}
 
 pub(super) fn draw_vector_icon(
     c: &mut dyn CanvasBackend,

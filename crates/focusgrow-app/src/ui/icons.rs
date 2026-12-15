@@ -13,56 +13,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 use super::primitives::{create_round_stroke_style, draw_rounded_card, pt};
 use super::types::RectF;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum VectorIcon {
-    Minimize,
-    Maximize,
-    Close,
-    CloseSoft,
-    PipPop,
-    CapsulePill,
-    PopOut,
-    Target,
-    Person,
-    Clock,
-    Headphones,
-    Smartphone,
-    #[allow(dead_code)]
-    PictureFrame,
-    Gear,
-    BarChart,
-    Pencil,
-    Shield,
-    Refresh,
-    Search,
-    ChevronUp,
-    ChevronDown,
-    PlayTri,
-    PauseBars,
-    StopSquare,
-    SkipPrev,
-    SkipNext,
-    Keyboard,
-    Flame,
-    Cricket,
-    CloudRain,
-    CloudLightning,
-    Wind,
-    Waves,
-    PulseWave,
-    Moon,
-    Sun,
-    Sunrise,
-    Ban,
-    Globe,
-    Palette,
-    Bell,
-    RingCircle,
-    HourglassMini,
-    BarsMini,
-    DotsMini,
-    OrbitMini,
-}
+pub(super) use super::canvas_icons::VectorIcon;
 
 fn draw_filled_triangle(
     dc: &ID2D1DeviceContext,

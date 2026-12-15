@@ -40,7 +40,7 @@ use super::canvas_icons::draw_vector_pill;
 use super::canvas_primitives::{
     draw_rounded_card, draw_segment_button, draw_subtle_button, draw_text_nowrap,
 };
-use super::icons::VectorIcon;
+use super::canvas_icons::VectorIcon;
 use super::layout::find_hit;
 use super::stats::format_secs_compact;
 use super::types::{ControlId, RectF, RenderView, UiLayout};

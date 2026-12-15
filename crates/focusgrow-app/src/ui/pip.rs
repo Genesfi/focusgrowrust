@@ -9,7 +9,7 @@ use super::canvas_primitives::{
     draw_icon_circle_button, draw_rounded_card, draw_text_nowrap, draw_text_shadow_nowrap,
     format_timer_subtitle, to_rect,
 };
-use super::icons::VectorIcon;
+use super::canvas_icons::VectorIcon;
 use super::layout::find_hit;
 use super::timer_visuals::{draw_backdrop_media, draw_focus_ring, TimerMediaHook};
 use super::types::{ControlId, RectF, RenderView, UiLayout};

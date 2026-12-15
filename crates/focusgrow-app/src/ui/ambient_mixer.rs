@@ -7,7 +7,7 @@ use super::canvas_primitives::{
     draw_rounded_card, draw_segment_button_icon, draw_slider_track, draw_subtle_button,
     draw_switch_pill, draw_text_nowrap, to_rect,
 };
-use super::icons::VectorIcon;
+use super::canvas_icons::VectorIcon;
 use super::layout::{ambient_mixer_layout, find_hit};
 use super::types::{ControlId, RectF, RenderView, UiLayout};
 

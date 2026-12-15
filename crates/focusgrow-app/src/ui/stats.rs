@@ -11,7 +11,7 @@ use super::canvas_primitives::{
     draw_rounded_card, draw_segment_button, draw_subtle_button, draw_text_nowrap, to_rect,
 };
 use super::guard_panel::app_monogram_color;
-use super::icons::VectorIcon;
+use super::canvas_icons::VectorIcon;
 use super::layout::find_hit;
 use super::types::{ControlId, RectF, RenderView, StatsPeriod, UiLayout};
 pub fn period_app_breakdown(

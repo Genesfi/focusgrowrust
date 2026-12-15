@@ -7,7 +7,7 @@ use focusgrow_gfx::{
 use super::ambient_mixer::draw_ambient_mixer_modal;
 use super::canvas_icons::{
     draw_rotated_pill_fx, draw_rotated_vector_icon, draw_vector_button, draw_vector_icon,
-    draw_vector_pill, draw_vector_pill_fx,
+    draw_vector_pill, draw_vector_pill_fx, VectorIcon,
 };
 use super::canvas_primitives::{
     draw_accent_stepper_row, draw_icon_circle_button, draw_neutral_segment_button,
@@ -15,7 +15,6 @@ use super::canvas_primitives::{
     draw_text_shadow_nowrap, format_completed_value, format_timer_subtitle,
 };
 use super::guard_panel::draw_right_guard_card;
-use super::icons::VectorIcon;
 use super::layout::find_hit;
 use super::modals::{draw_goal_modal, draw_prayer_modal};
 use super::pip::draw_music_ticker_pill;

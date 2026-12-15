@@ -3,14 +3,17 @@ mod ambient_mixer;
 mod canvas_icons;
 #[allow(dead_code)]
 mod canvas_primitives;
+#[cfg(windows)]
 mod d2d_hooks;
 mod dashboard;
 mod guard_panel;
+#[cfg(windows)]
 #[allow(dead_code)]
 mod icons;
 mod layout;
 mod modals;
 mod pip;
+#[cfg(windows)]
 #[allow(dead_code)]
 mod primitives;
 mod settings;
@@ -24,16 +27,24 @@ mod tests;
 
 use anyhow::Result;
 use focusgrow_core::PipStyle;
+use focusgrow_gfx::CanvasBackend;
+#[cfg(windows)]
 use focusgrow_gfx::D2DCanvas;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{ID2D1DeviceContext, ID2D1Factory1};
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 
+#[cfg(windows)]
 use d2d_hooks::{render_dashboard_media_hook_d2d, render_pip_media_hook_d2d};
 
 pub use guard_panel::build_site_entries;
 pub use layout::{blocked_apps_capacity, compute_layout};
-pub use share::{build_share_report_text, export_share_card_png};
+pub use share::build_share_report_text;
+#[cfg(windows)]
+pub use share::export_share_card_png;
 pub use stats::period_app_breakdown;
 pub use types::{
     AppFilter, AppSort, CityEntry, ControlId, DayPeriod, GuardTab, LayoutQuery,
@@ -44,6 +55,25 @@ pub use types::{
 use dashboard::render_dashboard_ui;
 use pip::{render_pip_capsule_ui, render_pip_ui};
 
+/// Cross-platform UI renderer targeting any `CanvasBackend` (`D2DCanvas` on Windows, `SkiaCanvas` on macOS).
+#[allow(dead_code)]
+pub fn render_ui_canvas(
+    canvas: &mut dyn CanvasBackend,
+    layout: &UiLayout,
+    view: &RenderView<'_>,
+) -> Result<()> {
+    if view.config.pip_mode {
+        if view.config.pip_style == PipStyle::Capsule {
+            render_pip_capsule_ui(canvas, &|_| Ok(false), layout, view)
+        } else {
+            render_pip_ui(canvas, &|_| Ok(false), layout, view)
+        }
+    } else {
+        render_dashboard_ui(canvas, &|_| Ok(false), layout, view)
+    }
+}
+
+#[cfg(windows)]
 pub fn render_ui(
     dc: &ID2D1DeviceContext,
     factory: &ID2D1Factory1,

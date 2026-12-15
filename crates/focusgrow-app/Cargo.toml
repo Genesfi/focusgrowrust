@@ -23,3 +23,7 @@ tungstenite.workspace = true
 windows.workspace = true
 windows-numerics.workspace = true
 
+[target.'cfg(not(windows))'.dependencies]
+softbuffer.workspace = true
+winit.workspace = true
+

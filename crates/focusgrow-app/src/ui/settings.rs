@@ -11,7 +11,7 @@ use super::canvas_primitives::{
     draw_setting_inline_row, draw_slider_track, draw_subtle_button, draw_switch_pill, draw_text,
     draw_text_nowrap, to_rect,
 };
-use super::icons::VectorIcon;
+use super::canvas_icons::VectorIcon;
 use super::layout::{appearance_cards, find_hit, session_keywords_layout, sound_tab_layout};
 use super::types::{
     ControlId, RectF, RenderView, SettingsTab, UiLayout, ACCENT_PRESETS, TIMER_THEMES,

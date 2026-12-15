@@ -21,12 +21,11 @@ jobs:
         run: cargo test --workspace
 
   macos:
-    name: macOS (Core, Audio & Gfx)
+    name: macOS (Full Workspace)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Check & Test Cross-Platform Crates
-        # Add `-p focusgrow-app` here once Phase 3-5 (CanvasBackend, winit, NSWorkspace) are in place.
-        run: cargo test -p focusgrow-core -p focusgrow-audio -p focusgrow-gfx
+      - name: Check & Test Full Workspace
+        run: cargo test --workspace

@@ -1,32 +1,44 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
 mod app;
+#[cfg(windows)]
 mod app_guard;
 mod file_dialog;
+#[cfg(windows)]
 mod health_hud;
+#[cfg(windows)]
 mod http_bridge;
+#[cfg(windows)]
 mod overlay;
+#[cfg(windows)]
 mod peeking_vinyl;
+#[cfg(not(windows))]
+mod platform;
 mod qr;
+#[cfg(windows)]
 mod smtc;
+#[cfg(windows)]
 mod tray;
 mod ui;
 mod updater;
 mod ytmpx;
 
 use anyhow::Result;
-use windows::core::w;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
-};
 
+#[cfg(windows)]
 fn main() -> Result<()> {
+    use windows::core::w;
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::Win32::UI::HiDpi::{
+        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
     let mutex_handle: HANDLE = unsafe {
         CreateMutexW(
             None,
@@ -66,4 +78,9 @@ fn main() -> Result<()> {
         std::process::exit(0);
     }
     result
+}
+
+#[cfg(not(windows))]
+fn main() -> Result<()> {
+    platform::macos::run_app()
 }

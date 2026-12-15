@@ -23,10 +23,12 @@ image = { version = "0.25", default-features = false, features = ["gif", "png", 
 rfd = "0.15"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+softbuffer = "0.4"
 thiserror = "2.0.20"
 tiny-skia = "0.11"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 windows-numerics = "0.3.1"
+winit = "0.30"
 
 [workspace.dependencies.windows]
 version = "0.62.2"

@@ -110,9 +110,9 @@ flowchart TD
 - [x] **3.3**: Adaptasikan fungsi `render_ui` dan modul `ui/` agar menggambar ke `CanvasBackend` ketimbang langsung ke `ID2D1DeviceContext` (seluruh modul UI — `dashboard.rs`, `modals.rs`, `ambient_mixer.rs`, `guard_panel.rs`, `settings.rs`, `share.rs`, `stats.rs`, `timer_visuals.rs`, `pip.rs` — sudah 100% `CanvasBackend` dengan hook bitmap D2D di `d2d_hooks.rs`).
 
 ### 📌 Fase 4: Windowing & Event Loop
-- [ ] **4.1**: Tambahkan `winit` / `tao` ke `focusgrow-app`.
-- [ ] **4.2**: Refactor `main.rs` untuk memisahkan logika message loop Win32 ke dalam modul OS backend (`platform/windows.rs` dan `platform/macos.rs`).
-- [ ] **4.3**: Implementasikan Floating PiP dan Overlay menggunakan atribut native window macOS (frameless, transparent, level floating).
+- [x] **4.1**: Tambahkan `winit` + `softbuffer` ke `focusgrow-app` (`[target.'cfg(not(windows))'.dependencies]`).
+- [x] **4.2**: Pisahkan entry point & modul Win32 dengan `#[cfg(windows)]` dan tambahkan `platform/macos.rs` (`winit` + `softbuffer` + `SkiaCanvas` + `render_ui_canvas`).
+- [x] **4.3**: Implementasikan Floating PiP dasar (`with_decorations(false)`, `with_transparent(true)`, `WindowLevel::AlwaysOnTop` saat PiP aktif).
 
 ### 📌 Fase 5: Porting Distraction Guard (`app_guard.rs`)
 - [ ] **5.1**: Buat modul `app_guard/macos.rs` menggunakan `objc2-app-kit`.

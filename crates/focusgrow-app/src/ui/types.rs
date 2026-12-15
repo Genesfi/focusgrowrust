@@ -1,9 +1,13 @@
+#[cfg(windows)]
 use std::collections::HashMap;
 
 use focusgrow_core::stats::prev_iso_date;
 use focusgrow_core::{AppConfig, DailyStats, FocusTimer, NamedPrayer, SessionPhase};
+#[cfg(windows)]
 use focusgrow_gfx::GpuAnimation;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
 use crate::qr::QrMatrix;
@@ -159,6 +163,7 @@ pub struct StatsAppRow<'a> {
     pub secs: u32,
     pub category: &'a str,
     pub is_blocked: bool,
+    #[cfg(windows)]
     #[allow(dead_code)]
     pub icon: Option<&'a ID2D1Bitmap1>,
 }
@@ -167,6 +172,7 @@ pub struct RunningAppView<'a> {
     pub exe_name: &'a str,
     pub title: &'a str,
     pub blocked: bool,
+    #[cfg(windows)]
     #[allow(dead_code)]
     pub icon: Option<&'a ID2D1Bitmap1>,
 }
@@ -400,6 +406,7 @@ impl RectF {
         px >= self.x && px <= self.x + self.w && py >= self.y && py <= self.y + self.h
     }
 
+    #[cfg(windows)]
     pub fn to_d2d(self) -> D2D_RECT_F {
         D2D_RECT_F {
             left: self.x,
@@ -453,7 +460,9 @@ pub enum DayPeriod {
 pub struct RenderView<'a> {
     pub config: &'a AppConfig,
     pub timer: &'a FocusTimer,
+    #[cfg(windows)]
     pub app_icon_logo: Option<&'a ID2D1Bitmap1>,
+    #[cfg(windows)]
     pub gif_anim: Option<&'a GpuAnimation>,
     pub gif_frame_index: usize,
     pub plant_sway_phase: f32,
@@ -461,6 +470,7 @@ pub struct RenderView<'a> {
     pub marquee_offset: f32,
     pub ambient_playing: bool,
     pub ambient_muted: bool,
+    #[cfg(windows)]
     pub cover_bitmap: Option<&'a ID2D1Bitmap1>,
     pub in_card_vinyl_angle: f32,
     pub track: Option<&'a TrackInfo>,
@@ -504,6 +514,7 @@ pub struct RenderView<'a> {
     pub stats_period: StatsPeriod,
     pub heatmap_offset_months: usize,
     pub stats_apps: &'a [StatsAppRow<'a>],
+    #[cfg(windows)]
     pub app_icons_map: &'a HashMap<String, ID2D1Bitmap1>,
     pub cursor_dip: Option<(f32, f32)>,
     pub next_prayer_label: &'a str,

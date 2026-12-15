@@ -6,7 +6,7 @@ use super::canvas_primitives::{
     draw_guard_tab_pill_icon, draw_rounded_card, draw_segment_button, draw_subtle_button,
     draw_switch_pill, draw_text_nowrap,
 };
-use super::icons::VectorIcon;
+use super::canvas_icons::VectorIcon;
 use super::layout::{blocked_apps_capacity, find_hit};
 use super::types::{
     AppFilter, ControlId, GuardTab, RectF, RenderView, UiLayout, COMMON_SITE_PRESETS,

@@ -4,8 +4,7 @@ use focusgrow_gfx::{
     CanvasBackend, Color, FontWeight, Point, Rect, StrokeStyle, TextAlign, TextStyle,
 };
 
-use super::canvas_icons::draw_vector_icon;
-use super::icons::VectorIcon;
+use super::canvas_icons::{draw_vector_icon, VectorIcon};
 use super::types::{ControlId, RectF, RenderView};
 
 #[inline]
