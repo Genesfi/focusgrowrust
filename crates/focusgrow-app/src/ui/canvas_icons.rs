@@ -1,5 +1,8 @@
 use anyhow::Result;
-use focusgrow_gfx::{CanvasBackend, Color, PathSegment, Point, Rect, StrokeStyle};
+use focusgrow_gfx::{
+    CanvasBackend, Color, DecodedFrame, FontWeight, PathSegment, Point, Rect, StrokeStyle,
+    TextStyle,
+};
 
 use super::canvas_primitives::draw_rounded_card;
 use super::icons::VectorIcon;
@@ -614,4 +617,223 @@ pub(super) fn draw_vector_pill(
     };
     draw_rounded_card(c, rect, 7.0, fill, border, 1.0)?;
     draw_vector_icon(c, rect, icon, fg)
+}
+
+pub(super) fn draw_vector_button(
+    c: &mut dyn CanvasBackend,
+    rect_opt: Option<RectF>,
+    icon: VectorIcon,
+    hovered: bool,
+) -> Result<()> {
+    let Some(rect) = rect_opt else {
+        return Ok(());
+    };
+    let fill = if hovered {
+        Color::rgba(70, 70, 80, 0.95)
+    } else {
+        Color::rgba(52, 52, 60, 0.90)
+    };
+    draw_rounded_card(c, rect, 7.0, fill, Color::rgba(255, 255, 255, 0.10), 1.0)?;
+    draw_vector_icon(c, rect, icon, Color::rgba(242, 242, 248, 0.94))
+}
+
+struct RotatedCanvas<'a> {
+    inner: &'a mut dyn CanvasBackend,
+    cx: f32,
+    cy: f32,
+    sin: f32,
+    cos: f32,
+    angle_deg: f32,
+}
+
+impl<'a> RotatedCanvas<'a> {
+    fn rot(&self, p: Point) -> Point {
+        let dx = p.x - self.cx;
+        let dy = p.y - self.cy;
+        Point::new(
+            self.cx + dx * self.cos - dy * self.sin,
+            self.cy + dx * self.sin + dy * self.cos,
+        )
+    }
+
+    fn rot_seg(&self, seg: PathSegment) -> PathSegment {
+        match seg {
+            PathSegment::MoveTo(p) => PathSegment::MoveTo(self.rot(p)),
+            PathSegment::LineTo(p) => PathSegment::LineTo(self.rot(p)),
+            PathSegment::QuadTo { ctrl, to } => PathSegment::QuadTo {
+                ctrl: self.rot(ctrl),
+                to: self.rot(to),
+            },
+            PathSegment::CubicTo { c1, c2, to } => PathSegment::CubicTo {
+                c1: self.rot(c1),
+                c2: self.rot(c2),
+                to: self.rot(to),
+            },
+            PathSegment::Close => PathSegment::Close,
+        }
+    }
+}
+
+impl<'a> CanvasBackend for RotatedCanvas<'a> {
+    fn size(&self) -> (f32, f32) {
+        self.inner.size()
+    }
+    fn clear(&mut self, color: Color) {
+        self.inner.clear(color);
+    }
+    fn fill_rounded_rect(&mut self, rect: Rect, _radius: f32, color: Color) -> Result<()> {
+        let segs = [
+            PathSegment::MoveTo(self.rot(Point::new(rect.x, rect.y))),
+            PathSegment::LineTo(self.rot(Point::new(rect.x + rect.w, rect.y))),
+            PathSegment::LineTo(self.rot(Point::new(rect.x + rect.w, rect.y + rect.h))),
+            PathSegment::LineTo(self.rot(Point::new(rect.x, rect.y + rect.h))),
+            PathSegment::Close,
+        ];
+        self.inner.fill_path(&segs, color)
+    }
+    fn stroke_rounded_rect(
+        &mut self,
+        rect: Rect,
+        _radius: f32,
+        color: Color,
+        stroke: StrokeStyle,
+    ) -> Result<()> {
+        let segs = [
+            PathSegment::MoveTo(self.rot(Point::new(rect.x, rect.y))),
+            PathSegment::LineTo(self.rot(Point::new(rect.x + rect.w, rect.y))),
+            PathSegment::LineTo(self.rot(Point::new(rect.x + rect.w, rect.y + rect.h))),
+            PathSegment::LineTo(self.rot(Point::new(rect.x, rect.y + rect.h))),
+            PathSegment::Close,
+        ];
+        self.inner.stroke_path(&segs, color, stroke)
+    }
+    fn fill_circle(&mut self, center: Point, radius: f32, color: Color) -> Result<()> {
+        self.inner.fill_circle(self.rot(center), radius, color)
+    }
+    fn stroke_circle(
+        &mut self,
+        center: Point,
+        radius: f32,
+        color: Color,
+        stroke: StrokeStyle,
+    ) -> Result<()> {
+        self.inner.stroke_circle(self.rot(center), radius, color, stroke)
+    }
+    fn draw_line(
+        &mut self,
+        from: Point,
+        to: Point,
+        color: Color,
+        stroke: StrokeStyle,
+    ) -> Result<()> {
+        self.inner.draw_line(self.rot(from), self.rot(to), color, stroke)
+    }
+    fn fill_path(&mut self, segments: &[PathSegment], color: Color) -> Result<()> {
+        let mapped: Vec<PathSegment> = segments.iter().map(|&s| self.rot_seg(s)).collect();
+        self.inner.fill_path(&mapped, color)
+    }
+    fn stroke_path(
+        &mut self,
+        segments: &[PathSegment],
+        color: Color,
+        stroke: StrokeStyle,
+    ) -> Result<()> {
+        let mapped: Vec<PathSegment> = segments.iter().map(|&s| self.rot_seg(s)).collect();
+        self.inner.stroke_path(&mapped, color, stroke)
+    }
+    fn draw_arc(
+        &mut self,
+        center: Point,
+        radius: f32,
+        start_deg: f32,
+        sweep_deg: f32,
+        color: Color,
+        stroke: StrokeStyle,
+    ) -> Result<()> {
+        self.inner.draw_arc(
+            self.rot(center),
+            radius,
+            start_deg + self.angle_deg,
+            sweep_deg,
+            color,
+            stroke,
+        )
+    }
+    fn draw_text(&mut self, text: &str, rect: Rect, style: TextStyle, color: Color) -> Result<()> {
+        self.inner.draw_text(text, rect, style, color)
+    }
+    fn measure_text(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
+        self.inner.measure_text(text, size, weight)
+    }
+    fn push_clip_rect(&mut self, rect: Rect) {
+        self.inner.push_clip_rect(rect);
+    }
+    fn pop_clip_rect(&mut self) {
+        self.inner.pop_clip_rect();
+    }
+    fn draw_image_fit(
+        &mut self,
+        frame: &DecodedFrame,
+        rect: Rect,
+        corner_radius: f32,
+        opacity: f32,
+    ) -> Result<()> {
+        self.inner.draw_image_fit(frame, rect, corner_radius, opacity)
+    }
+}
+
+pub(super) fn draw_rotated_vector_icon(
+    c: &mut dyn CanvasBackend,
+    rect: RectF,
+    icon: VectorIcon,
+    color: Color,
+    angle_deg: f32,
+) -> Result<()> {
+    if angle_deg.abs() <= 0.1 {
+        return draw_vector_icon(c, rect, icon, color);
+    }
+    let rad = angle_deg.to_radians();
+    let mut rc = RotatedCanvas {
+        inner: c,
+        cx: rect.x + rect.w * 0.5,
+        cy: rect.y + rect.h * 0.5,
+        sin: rad.sin(),
+        cos: rad.cos(),
+        angle_deg,
+    };
+    draw_vector_icon(&mut rc, rect, icon, color)
+}
+
+pub(super) fn draw_rotated_pill_fx(
+    c: &mut dyn CanvasBackend,
+    rect: RectF,
+    icon: VectorIcon,
+    hovered: bool,
+    active: bool,
+    accent: &str,
+    angle_deg: f32,
+) -> Result<()> {
+    let fill = if active {
+        Color::from_hex(accent, 0.24)
+    } else if hovered {
+        Color::rgba(255, 255, 255, 0.14)
+    } else {
+        Color::rgba(0, 0, 0, 0.0)
+    };
+    let border = if active {
+        Color::from_hex(accent, 0.65)
+    } else {
+        Color::rgba(0, 0, 0, 0.0)
+    };
+    if fill.a > 0.0 || border.a > 0.0 {
+        draw_rounded_card(c, rect, 7.0, fill, border, 1.0)?;
+    }
+    let fg = if active {
+        Color::from_hex(accent, 0.98)
+    } else if hovered {
+        Color::rgba(255, 255, 255, 0.98)
+    } else {
+        Color::rgba(218, 218, 228, 0.88)
+    };
+    draw_rotated_vector_icon(c, rect, icon, fg, angle_deg)
 }

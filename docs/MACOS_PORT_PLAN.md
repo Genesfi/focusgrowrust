@@ -107,7 +107,7 @@ flowchart TD
 ### 📌 Fase 3: Abstraksi UI Canvas & Backend Rendering
 - [x] **3.1**: Definisikan interface rendering 2D generic (`CanvasBackend` di `crates/focusgrow-gfx/src/canvas.rs`).
 - [x] **3.2**: Implementasikan backend cross-platform (`SkiaCanvas` dengan `tiny-skia` + `cosmic-text`) dan backend Windows (`D2DCanvas`).
-- [x] **3.3**: Adaptasikan fungsi `render_ui` dan modul `ui/` agar menggambar ke `CanvasBackend` ketimbang langsung ke `ID2D1DeviceContext` (modals, ambient_mixer, guard_panel, settings, share, stats, timer_visuals, pip sudah ke `CanvasBackend`; tinggal `dashboard.rs` shell + hook bitmap).
+- [x] **3.3**: Adaptasikan fungsi `render_ui` dan modul `ui/` agar menggambar ke `CanvasBackend` ketimbang langsung ke `ID2D1DeviceContext` (seluruh modul UI — `dashboard.rs`, `modals.rs`, `ambient_mixer.rs`, `guard_panel.rs`, `settings.rs`, `share.rs`, `stats.rs`, `timer_visuals.rs`, `pip.rs` — sudah 100% `CanvasBackend` dengan hook bitmap D2D di `d2d_hooks.rs`).
 
 ### 📌 Fase 4: Windowing & Event Loop
 - [ ] **4.1**: Tambahkan `winit` / `tao` ke `focusgrow-app`.

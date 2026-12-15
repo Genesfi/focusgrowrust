@@ -6,10 +6,12 @@ mod canvas_primitives;
 mod d2d_hooks;
 mod dashboard;
 mod guard_panel;
+#[allow(dead_code)]
 mod icons;
 mod layout;
 mod modals;
 mod pip;
+#[allow(dead_code)]
 mod primitives;
 mod settings;
 mod share;
@@ -27,7 +29,7 @@ use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::{ID2D1DeviceContext, ID2D1Factory1};
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 
-use d2d_hooks::render_pip_media_hook_d2d;
+use d2d_hooks::{render_dashboard_media_hook_d2d, render_pip_media_hook_d2d};
 
 pub use guard_panel::build_site_entries;
 pub use layout::{blocked_apps_capacity, compute_layout};
@@ -93,8 +95,8 @@ pub fn render_ui(
         }));
     }
 
+    let mut canvas = D2DCanvas::new(dc, factory, dwrite, w, h);
     if view.config.pip_mode {
-        let mut canvas = D2DCanvas::new(dc, factory, dwrite, w, h);
         let hook = |h| render_pip_media_hook_d2d(dc, factory, view, h);
         if view.config.pip_style == PipStyle::Capsule {
             render_pip_capsule_ui(&mut canvas, &hook, &layout, view)?;
@@ -102,7 +104,12 @@ pub fn render_ui(
             render_pip_ui(&mut canvas, &hook, &layout, view)?;
         }
     } else {
-        render_dashboard_ui(dc, factory, dwrite, &layout, view)?;
+        render_dashboard_ui(
+            &mut canvas,
+            &|h| render_dashboard_media_hook_d2d(dc, factory, view, h),
+            &layout,
+            view,
+        )?;
     }
 
     Ok(layout)

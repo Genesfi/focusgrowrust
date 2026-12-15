@@ -2,12 +2,16 @@ use anyhow::Result;
 use focusgrow_gfx::draw_vinyl_disc;
 use windows::Win32::Graphics::Direct2D::{
     ID2D1DeviceContext, ID2D1Factory1, ID2D1Geometry, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_ROUNDED_RECT,
+    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
+    D2D1_ROUNDED_RECT,
 };
 use windows_numerics::Matrix3x2;
 
+use super::dashboard::DashboardMediaHook;
 use super::pip::PipMediaHook;
 use super::primitives::{draw_bitmap_cover_fit, draw_cover_bitmap_circle, draw_cover_bitmap_rounded};
+use super::settings::SettingsMediaHook;
+use super::share::ShareIconTarget;
 use super::timer_visuals::TimerMediaHook;
 use super::types::{RectF, RenderView};
 
@@ -212,6 +216,145 @@ pub(super) fn render_pip_media_hook_d2d(
                 return Ok(true);
             }
             Ok(false)
+        }
+    }
+}
+
+pub(super) fn render_dashboard_media_hook_d2d(
+    dc: &ID2D1DeviceContext,
+    factory: &ID2D1Factory1,
+    view: &RenderView<'_>,
+    hook: DashboardMediaHook<'_>,
+) -> Result<bool> {
+    match hook {
+        DashboardMediaHook::Timer(h) => {
+            render_timer_media_hook_d2d(dc, factory, view, h)?;
+            Ok(true)
+        }
+        DashboardMediaHook::TitleLogo(icon_r) => {
+            if let Some(logo) = view.app_icon_logo {
+                unsafe {
+                    dc.DrawBitmap(
+                        logo,
+                        Some(&icon_r.to_d2d()),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_LINEAR,
+                        None,
+                        None,
+                    );
+                }
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        DashboardMediaHook::RunningAppIcon { idx, rect } => {
+            if let Some(bmp) = view.running_apps.get(idx).and_then(|a| a.icon) {
+                unsafe {
+                    dc.DrawBitmap(
+                        bmp,
+                        Some(&rect.to_d2d()),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_LINEAR,
+                        None,
+                        None,
+                    );
+                }
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        DashboardMediaHook::Settings(s_hook) => {
+            match s_hook {
+                SettingsMediaHook::GifThumb {
+                    rect,
+                    circle,
+                    opacity,
+                } => {
+                    if let Some(anim) = view.gif_anim {
+                        if let Some(frame) = anim.frames.get(view.gif_frame_index % anim.frames.len().max(1)) {
+                            if circle {
+                                draw_cover_bitmap_circle(
+                                    dc,
+                                    factory,
+                                    &frame.bitmap,
+                                    rect.x + rect.w * 0.5,
+                                    rect.y + rect.h * 0.5,
+                                    rect.w * 0.5,
+                                    opacity,
+                                )?;
+                            } else {
+                                draw_cover_bitmap_rounded(dc, factory, &frame.bitmap, rect, 8.0, opacity)?;
+                            }
+                        }
+                    }
+                }
+                SettingsMediaHook::VinylDisc { cx, cy, radius } => {
+                    draw_vinyl_disc(
+                        dc,
+                        cx,
+                        cy,
+                        radius,
+                        view.in_card_vinyl_angle,
+                        view.cover_bitmap,
+                        view.config.show_vinyl_spindle,
+                        view.effective_accent,
+                    )?;
+                }
+            }
+            Ok(true)
+        }
+        DashboardMediaHook::ShareIcon { target, rect } => {
+            let bmp = match target {
+                ShareIconTarget::Logo => view.app_icon_logo,
+                ShareIconTarget::App(exe) => {
+                    let low = exe.to_ascii_lowercase();
+                    if low == "focusgrow.exe" || low == "focusgrow-app.exe" {
+                        view.app_icon_logo
+                    } else {
+                        view.app_icons_map.get(&low)
+                    }
+                }
+            };
+            if let Some(b) = bmp {
+                unsafe {
+                    dc.DrawBitmap(
+                        b,
+                        Some(&rect.to_d2d()),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_LINEAR,
+                        None,
+                        None,
+                    );
+                }
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        DashboardMediaHook::StatsIcon { exe, rect } => {
+            let low = exe.to_ascii_lowercase();
+            let bmp = if low == "focusgrow.exe" || low == "focusgrow-app.exe" {
+                view.app_icon_logo
+            } else {
+                view.app_icons_map.get(&low)
+            };
+            if let Some(b) = bmp {
+                unsafe {
+                    dc.DrawBitmap(
+                        b,
+                        Some(&rect.to_d2d()),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_LINEAR,
+                        None,
+                        None,
+                    );
+                }
+                Ok(true)
+            } else {
+                Ok(false)
+            }
         }
     }
 }

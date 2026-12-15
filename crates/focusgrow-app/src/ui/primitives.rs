@@ -540,15 +540,6 @@ pub(super) fn draw_switch_pill(
     Ok(())
 }
 
-pub(super) fn format_completed_value(mins: u32, fmt: &str) -> String {
-    match fmt {
-        "decimal" => format!("{:.1} hours", mins as f32 / 60.0),
-        "smart" if mins >= 60 => format!("{}h {}m", mins / 60, mins % 60),
-        _ => format!("{mins} minutes"),
-    }
-}
-
-pub(super) use super::canvas_primitives::format_timer_subtitle;
 
 #[allow(dead_code)]
 pub(super) fn draw_toggle_chip(

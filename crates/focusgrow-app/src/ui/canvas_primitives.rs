@@ -974,3 +974,97 @@ pub(super) fn format_timer_subtitle(view: &RenderView<'_>) -> String {
         }
     }
 }
+
+pub(super) fn format_completed_value(mins: u32, fmt: &str) -> String {
+    match fmt {
+        "decimal" => format!("{:.1} hours", mins as f32 / 60.0),
+        "smart" if mins >= 60 => format!("{}h {}m", mins / 60, mins % 60),
+        _ => format!("{mins} minutes"),
+    }
+}
+
+pub(super) fn draw_neutral_segment_button(
+    c: &mut dyn CanvasBackend,
+    rect_opt: Option<RectF>,
+    label: &str,
+    icon: Option<VectorIcon>,
+    active: bool,
+    hovered: bool,
+) -> Result<()> {
+    let Some(rect) = rect_opt else {
+        return Ok(());
+    };
+    let (fill, border, fg) = if active {
+        (
+            Color::rgba(56, 56, 64, 0.96),
+            Color::rgba(255, 255, 255, 0.12),
+            Color::rgba(246, 246, 250, 0.98),
+        )
+    } else if hovered {
+        (
+            Color::rgba(40, 40, 46, 0.72),
+            Color::rgba(255, 255, 255, 0.06),
+            Color::rgba(232, 232, 240, 0.94),
+        )
+    } else {
+        (
+            Color::rgba(0, 0, 0, 0.0),
+            Color::rgba(0, 0, 0, 0.0),
+            Color::rgba(164, 164, 174, 0.88),
+        )
+    };
+    if fill.a > 0.0 || border.a > 0.0 {
+        draw_rounded_card(c, rect, 7.0, fill, border, 1.0)?;
+    }
+    let weight = if active {
+        FontWeight::SemiBold
+    } else {
+        FontWeight::Medium
+    };
+    if let Some(ic) = icon {
+        let tw = c.measure_text(label, 11.4, weight);
+        let icon_w = 13.0;
+        let gap = 5.0;
+        let start_x = rect.x + ((rect.w - (icon_w + gap + tw)).max(6.0)) * 0.5;
+        draw_vector_icon(
+            c,
+            RectF {
+                x: start_x,
+                y: rect.y + (rect.h - 13.0) * 0.5,
+                w: 13.0,
+                h: 13.0,
+            },
+            ic,
+            fg,
+        )?;
+        draw_text_nowrap(
+            c,
+            label,
+            RectF {
+                x: start_x + icon_w + gap,
+                y: rect.y,
+                w: (rect.x + rect.w - 4.0 - (start_x + icon_w + gap)).max(20.0),
+                h: rect.h,
+            },
+            11.4,
+            weight,
+            fg,
+            TextAlign::Leading,
+        )
+    } else {
+        draw_text_nowrap(
+            c,
+            label,
+            RectF {
+                x: rect.x + 6.0,
+                y: rect.y,
+                w: (rect.w - 12.0).max(16.0),
+                h: rect.h,
+            },
+            11.4,
+            weight,
+            fg,
+            TextAlign::Center,
+        )
+    }
+}
