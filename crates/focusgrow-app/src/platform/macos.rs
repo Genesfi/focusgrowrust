@@ -166,7 +166,7 @@ impl MacApp {
             let low = fg.exe_name.to_ascii_lowercase();
             let is_blocked = self
                 .config
-                .blacklisted_apps
+                .blacklist_apps
                 .iter()
                 .any(|b| b.eq_ignore_ascii_case(&low));
             if is_blocked {
@@ -248,7 +248,7 @@ impl MacApp {
                 let low = a.exe_name.to_ascii_lowercase();
                 let blocked = self
                     .config
-                    .blacklisted_apps
+                    .blacklist_apps
                     .iter()
                     .any(|b| b.eq_ignore_ascii_case(&low));
                 RunningAppView {
@@ -469,13 +469,13 @@ impl MacApp {
                     let low = app.exe_name.to_ascii_lowercase();
                     if let Some(pos) = self
                         .config
-                        .blacklisted_apps
+                        .blacklist_apps
                         .iter()
                         .position(|b| b.eq_ignore_ascii_case(&low))
                     {
-                        self.config.blacklisted_apps.remove(pos);
+                        self.config.blacklist_apps.remove(pos);
                     } else {
-                        self.config.blacklisted_apps.push(low);
+                        self.config.blacklist_apps.push(low);
                     }
                     let _ = self.config.save();
                 }

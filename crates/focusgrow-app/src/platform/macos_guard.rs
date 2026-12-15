@@ -12,6 +12,8 @@ mod imp {
 
     use block2::RcBlock;
     use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, msg_send_id};
     use objc2_app_kit::{
         NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace,
         NSWorkspaceDidActivateApplicationNotification,
@@ -26,7 +28,7 @@ mod imp {
     }
 
     fn app_to_info(app: &NSRunningApplication) -> Option<MacForegroundAppInfo> {
-        let pid_raw = unsafe { app.processIdentifier() };
+        let pid_raw: i32 = unsafe { msg_send![app, processIdentifier] };
         if pid_raw <= 0 {
             return None;
         }
@@ -66,7 +68,7 @@ mod imp {
         let apps = unsafe { ws.runningApplications() };
         let count = apps.len();
         for i in 0..count {
-            let app = apps.objectAtIndex(i);
+            let app = unsafe { apps.objectAtIndex(i) };
             let policy = unsafe { app.activationPolicy() };
             if policy == NSApplicationActivationPolicy::Regular {
                 if let Some(info) = app_to_info(&app) {
@@ -94,14 +96,14 @@ mod imp {
         });
         unsafe {
             let name: &NSString = NSWorkspaceDidActivateApplicationNotification;
-            let _observer = nc.addObserverForName_object_queue_usingBlock(
-                Some(name),
-                None,
-                None,
-                &block,
-            );
-            // Keep observer alive for process lifetime by leaking the token.
-            std::mem::forget(_observer);
+            let observer: Retained<AnyObject> = msg_send_id![
+                &*nc,
+                addObserverForName: name,
+                object: std::ptr::null::<AnyObject>(),
+                queue: std::ptr::null::<AnyObject>(),
+                usingBlock: &*block
+            ];
+            std::mem::forget(observer);
         }
     }
 
@@ -116,9 +118,13 @@ mod imp {
     }
 
     pub fn close_app_gracefully(pid: u32) -> bool {
-        let Some(app) =
-            (unsafe { NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32) })
-        else {
+        let app: Option<Retained<NSRunningApplication>> = unsafe {
+            msg_send_id![
+                class!(NSRunningApplication),
+                runningApplicationWithProcessIdentifier: pid as i32
+            ]
+        };
+        let Some(app) = app else {
             return false;
         };
         unsafe { app.terminate() }
