@@ -140,7 +140,7 @@ impl FocusTimer {
     }
 
     pub fn planned_periods(&self) -> u32 {
-        if self.skip_breaks || self.total_focus_minutes <= self.chunk_minutes {
+        if self.total_focus_minutes <= self.chunk_minutes {
             1
         } else {
             self.total_focus_minutes.div_ceil(self.chunk_minutes).max(1)
@@ -148,11 +148,15 @@ impl FocusTimer {
     }
 
     pub fn planned_break_count(&self) -> u32 {
-        self.planned_periods().saturating_sub(1)
+        if self.skip_breaks {
+            0
+        } else {
+            self.planned_periods().saturating_sub(1)
+        }
     }
 
     pub fn period_duration_sec(&self, period: u32) -> u32 {
-        if self.skip_breaks || self.total_focus_minutes <= self.chunk_minutes {
+        if self.total_focus_minutes <= self.chunk_minutes {
             return self.total_focus_minutes * 60;
         }
         let total_periods = self.planned_periods();
@@ -569,5 +573,38 @@ mod tests {
         // Advance past final period completes session
         timer.advance_to_next_focus_period(t0);
         assert_eq!(timer.phase(), SessionPhase::Idle);
+    }
+
+    #[test]
+    fn skip_breaks_keeps_multiple_periods_with_zero_breaks_and_transitions_directly() {
+        let t0 = Instant::now();
+        let mut timer = FocusTimer::new(60, 30, 5, true);
+        assert_eq!(timer.planned_periods(), 2);
+        assert_eq!(timer.planned_break_count(), 0);
+        assert_eq!(timer.period_duration_sec(1), 30 * 60);
+        assert_eq!(timer.period_duration_sec(2), 30 * 60);
+        assert_eq!(timer.total_remaining_sec(), 60 * 60);
+
+        timer.start(t0);
+        assert_eq!(timer.phase(), SessionPhase::Focusing);
+        assert_eq!(timer.current_period(), 1);
+        assert_eq!(timer.total_periods(), 2);
+        assert_eq!(timer.remaining_sec(), 30 * 60);
+
+        let mut t = t0;
+        for _ in 0..(30 * 60 - 1) {
+            t += Duration::from_secs(1);
+            let res = timer.tick(t);
+            assert_eq!(res.phase_completed, None);
+        }
+        assert_eq!(timer.remaining_sec(), 1);
+
+        t += Duration::from_secs(1);
+        let res = timer.tick(t);
+        assert_eq!(res.phase_completed, Some(SessionPhase::Focusing));
+        assert_eq!(timer.phase(), SessionPhase::Focusing);
+        assert_eq!(timer.current_period(), 2);
+        assert_eq!(timer.total_periods(), 2);
+        assert_eq!(timer.remaining_sec(), 30 * 60);
     }
 }

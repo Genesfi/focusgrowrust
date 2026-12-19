@@ -207,27 +207,44 @@ impl AppState {
             }
             if self.config.notifications_enabled {
                 if completed_phase == SessionPhase::Focusing {
-                    self.audio.play_notification(
-                        &self.config.break_sound,
-                        self.config.custom_break_audio_path.as_deref(),
-                    );
-                    if self.timer.phase() == SessionPhase::Resting {
-                        if self.config.is_health_mode {
+                    if self.timer.phase() == SessionPhase::Focusing {
+                        self.audio.play_notification(
+                            &self.config.focus_sound,
+                            self.config.custom_focus_audio_path.as_deref(),
+                        );
+                        let cur = self.timer.current_period();
+                        let tot = self.timer.total_periods();
+                        let completed_num = cur.saturating_sub(1).max(1);
+                        let chunk = self.config.focus_minutes;
+                        self.notify_windows(
+                            &format!("Focus Period {cur} of {tot}"),
+                            &format!(
+                                "Period {completed_num} done ({chunk} min)! Switching directly to period {cur}."
+                            ),
+                        );
+                    } else {
+                        self.audio.play_notification(
+                            &self.config.break_sound,
+                            self.config.custom_break_audio_path.as_deref(),
+                        );
+                        if self.timer.phase() == SessionPhase::Resting {
+                            if self.config.is_health_mode {
+                                self.notify_windows(
+                                    "Time to Stand & Stretch!",
+                                    "Session period completed! Stand up, stretch, and hydrate.",
+                                );
+                            } else {
+                                self.notify_windows(
+                                    "Time to Rest",
+                                    "Focus period done! Step away from your computer for a break.",
+                                );
+                            }
+                        } else if self.timer.phase() == SessionPhase::Idle {
                             self.notify_windows(
-                                "Time to Stand & Stretch!",
-                                "Session period completed! Stand up, stretch, and hydrate.",
-                            );
-                        } else {
-                            self.notify_windows(
-                                "Time to Rest",
-                                "Focus period done! Step away from your computer for a break.",
+                                "Session Completed",
+                                "Great job! Focus session completed successfully.",
                             );
                         }
-                    } else if self.timer.phase() == SessionPhase::Idle {
-                        self.notify_windows(
-                            "Session Completed",
-                            "Great job! Focus session completed successfully.",
-                        );
                     }
                 } else if completed_phase == SessionPhase::Resting {
                     self.audio.play_notification(
@@ -262,6 +279,12 @@ impl AppState {
                             "Break Ending in 5 Minutes",
                             "5 minutes left before the next focus period begins.",
                         ),
+                        _ if self.config.skip_breaks
+                            && self.timer.current_period() < self.timer.total_periods() =>
+                        (
+                            "Next Period in 5 Minutes",
+                            "5 minutes left before switching to the next focus period.",
+                        ),
                         _ => (
                             "Break in 5 Minutes",
                             "5 minutes left in this focus period. Prepare for your break.",
@@ -283,6 +306,12 @@ impl AppState {
                         SessionPhase::Resting => (
                             "Break Warning",
                             format!("{label} left of break! Prepare to resume."),
+                        ),
+                        _ if self.config.skip_breaks
+                            && self.timer.current_period() < self.timer.total_periods() =>
+                        (
+                            "Period Switching Soon",
+                            format!("{label} left before switching to the next focus period!"),
                         ),
                         _ => (
                             if self.config.is_health_mode {
